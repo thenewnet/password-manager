@@ -36,6 +36,7 @@ impl Clip {
         Ok(())
     }
 
+    #[cfg(desktop)]
     pub fn clear_now(&self) {
         self.clear(None);
     }
