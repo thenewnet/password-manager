@@ -18,6 +18,9 @@ import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
 import org.json.JSONObject
 
+/** Màn hình của hệ thống hỏi mã PIN của máy: không gợi ý và không bao giờ đề nghị lưu. */
+private val SYSTEM = setOf("android", "com.android.settings", "com.android.systemui")
+
 class VaultAutofillService : AutofillService() {
   override fun onCreate() {
     super.onCreate()
@@ -27,7 +30,7 @@ class VaultAutofillService : AutofillService() {
   override fun onFillRequest(request: FillRequest, cancel: CancellationSignal, callback: FillCallback) {
     val structure = request.fillContexts.last().structure
     val form = LoginForm.parse(structure)
-    if (form == null || form.packageName == packageName) return callback.onSuccess(null)
+    if (form == null || form.packageName == packageName || form.packageName in SYSTEM) return callback.onSuccess(null)
     val target = form.target(this) ?: return callback.onSuccess(null)
     val status = Native.ask("status")
     if (!status.getBoolean("exists")) return callback.onSuccess(null)
