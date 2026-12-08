@@ -115,6 +115,7 @@ def main():
     sh(f"settings put secure autofill_service {PKG}/.VaultAutofillService")
     # Máy ảo chậm hay hiện hộp "không phản hồi" của ứng dụng khác, che mất màn hình đang thử.
     sh("settings put global hide_error_dialogs 1"); sh("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS", check=False)
+    sh("cmd autofill set log_level debug", check=False)
     sh("settings put secure show_ime_with_hard_keyboard 0")
     sh(f"am start -W -n {PKG}/.MainActivity")
     page = Page()
@@ -240,4 +241,5 @@ def biometric(page):
 try: main()
 except BaseException:
     shot("loi"); print("Màn hình lúc lỗi:", [n[0] for n in nodes() if n[0]], foreground(), flush=True)
-    print(sh("logcat -d -t 400 | grep -iE 'smartaio|FATAL|AndroidRuntime|RustStd|autofill' | tail -60", check=False)); raise
+    print(sh("logcat -d -t 2000 | grep -iE 'FATAL|AndroidRuntime|RustStd|autofill' | grep -v Dumper | cut -c1-300 | tail -60", check=False))
+    print(sh("dumpsys autofill | cut -c1-300 | head -120", check=False)); raise

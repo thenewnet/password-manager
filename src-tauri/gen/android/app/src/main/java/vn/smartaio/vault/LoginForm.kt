@@ -77,10 +77,11 @@ class LoginForm private constructor(
 
     private fun read(node: ViewNode, origin: String?): Node? {
       val id = node.autofillId ?: return null
-      if (node.visibility != View.VISIBLE || !node.isEnabled) return null
+      if (node.visibility != View.VISIBLE) return null
       val html = node.htmlInfo?.takeIf { it.tag.equals("input", true) }
         ?.attributes?.associate { it.first.lowercase() to (it.second ?: "") }
-      if (html == null && node.autofillType != View.AUTOFILL_TYPE_TEXT) return null
+      // Trình duyệt không khai báo isEnabled cho ô trong trang, nên chỉ xét với ô gốc của Android.
+      if (html == null && (!node.isEnabled || node.autofillType != View.AUTOFILL_TYPE_TEXT)) return null
 
       val type = html?.get("type")?.lowercase() ?: "text"
       val hints = (node.autofillHints.orEmpty().toList() + html?.get("autocomplete").orEmpty().split(' '))
