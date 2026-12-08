@@ -258,5 +258,6 @@ def biometric(page):
 try: main()
 except BaseException:
     shot("loi"); print("Màn hình lúc lỗi:", [n[0] for n in nodes() if n[0]], foreground(), flush=True)
+    print(sh("logcat -b crash -d | tail -40", check=False), sh("logcat -d | grep -E 'ActivityTaskManager|ActivityManager.*vault|chromium' | cut -c1-250 | tail -30", check=False))
     print(sh("logcat -d -t 2000 | grep -iE 'FATAL|AndroidRuntime|RustStd|autofill' | grep -v Dumper | cut -c1-300 | tail -60", check=False))
     print(sh("dumpsys autofill | cut -c1-300 | head -120", check=False)); raise
