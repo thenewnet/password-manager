@@ -12,7 +12,7 @@ use std::{
 
 use interprocess::local_socket::{prelude::*, GenericFilePath, Stream};
 use serde_json::json;
-use vault_core::{store::write_atomic, Error, Result};
+use vault_core::{store::write_atomic, Result};
 
 pub const HOST_NAME: &str = "vn.smartaio.vault";
 /// Suy ra từ trường `key` trong `extension/manifest.json`.
@@ -213,6 +213,7 @@ fn register(base: &Path, manifest: &[u8]) -> Result<()> {
 
 #[cfg(not(windows))]
 fn register(_base: &Path, manifest: &[u8]) -> Result<()> {
+    use vault_core::Error;
     let config = dirs::config_dir().ok_or(Error::NotFound)?;
     let browsers: &[&str] = if cfg!(target_os = "macos") {
         &[
