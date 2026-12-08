@@ -149,6 +149,7 @@ function GoogleStorage({ builtIn, onChosen }: { builtIn: boolean; onChosen: (c: 
         {busy && <Button onClick={() => api.googleCancel()}>Huỷ</Button>}
         {!busy && !builtIn && <Button look="quiet" onClick={() => { setReady(false); setInvited(null); }}>Làm lại bước trước</Button>}
       </div>
+      {busy && isPhone && <p className="hint">Đồng ý xong mà trình duyệt vẫn tải mãi thì quay lại đây, việc kết nối sẽ chạy tiếp.</p>}
     </>
   );
 }

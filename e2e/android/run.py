@@ -94,6 +94,11 @@ def tap(pattern, t=25):
     sh(f"input tap {n[2][0]} {n[2][1]}")
 
 
+def type_text(text):
+    """Gõ từng chữ: máy ảo chậm làm rơi phím nếu gửi cả chuỗi."""
+    for c in text: sh(f"input text '{c}'")
+
+
 def foreground(): return sh("dumpsys activity activities | grep -E 'topResumedActivity|ResumedActivity' | head -1", check=False)
 
 
@@ -202,7 +207,7 @@ def main():
     # Đăng nhập tài khoản mới thì hỏi lưu.
     f = Form(); button = find("DANGNHAP")
     for n, text in zip(f.boxes, ("moi@example.com", "Pw-moi-123")):
-        sh(f"input tap {n[2][0]} {n[2][1]}"); time.sleep(2); sh(f"input text {text}"); time.sleep(1)
+        sh(f"input tap {n[2][0]} {n[2][1]}"); time.sleep(2); type_text(text); time.sleep(1)
     f.filled("moi@example.com|Pw-moi-123")
     sh(f"input tap {button[2][0]} {button[2][1]}"); time.sleep(2); shot("09-hoi-luu"); tap("^(Save|SAVE|Lưu|LƯU)$")
     until(lambda: any(i["username"] == "moi@example.com" for i in page.invoke("list_entries")), "mục mới")
@@ -213,8 +218,8 @@ def main():
     f = Form(SITE + "/login"); f.focus(); shot("10-kho-khoa")
     assert "found=" not in sh("logcat -d -s VAULT:I"), "kho khoá mà vẫn đọc được tài khoản"
     f.choose(0); until(lambda: find("Mật khẩu chính"), "màn mở khoá")
-    box = find("Mật khẩu chính")[2]; sh(f"input tap {box[0]} {box[1]}"); sh("input text sai-mat-khau-nhe"); tap("^Mở khoá$"); until(lambda: find("không đúng"), "báo sai"); shot("11-mo-khoa")
-    sh(f"input text {PW}"); tap("^Mở khoá$"); time.sleep(3)
+    box = find("Mật khẩu chính")[2]; sh(f"input tap {box[0]} {box[1]}"); type_text("sai-mat-khau-nhe"); tap("^Mở khoá$"); until(lambda: find("không đúng"), "báo sai"); shot("11-mo-khoa")
+    type_text(PW); tap("^Mở khoá$"); time.sleep(3)
     assert offered() == ["trung@example.com"]; f.choose(0); f.filled("trung@example.com|Pw-portal-1")
     step("kho khoá thì phải mở khoá mới điền")
 
