@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ứng dụng giả để thử tự điền. Không nằm trong bản phát hành. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vn.smartaio.vault.test">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="App Thu" android:usesCleartextTraffic="true" android:debuggable="true"
+        android:theme="@android:style/Theme.DeviceDefault.Light">
+        <activity android:name=".Form" android:exported="true" />
+        <activity android:name=".Browser" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

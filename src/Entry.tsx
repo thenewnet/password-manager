@@ -1,6 +1,7 @@
-import { ArrowLeft, Copy, Download } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
-import { api, type Chosen, type Status } from "./api";
+import { ArrowLeft, Copy, Download, Fingerprint } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useBack } from "./back";
+import { api, isPhone, type Chosen, type Status } from "./api";
 import { StoragePicker } from "./Storage";
 import { Button, Field, NewPassword, PasswordInput, useFeedback, useTask } from "./ui";
 
@@ -116,6 +117,7 @@ export function Setup({ status, onDone }: { status: Status; onDone: () => void }
   const [code, setCode] = useState("");
   const [busy, run] = useTask();
   const back = () => setChosen(null);
+  useBack(!!chosen && !code, back);
 
   if (code) return <Gate title="Cất mã khôi phục"><RecoveryCode code={code} onDone={onDone} /></Gate>;
   if (!chosen)
@@ -145,11 +147,37 @@ export function Setup({ status, onDone }: { status: Status; onDone: () => void }
   );
 }
 
-export function Locked({ onDone }: { onDone: () => void }) {
+/** `askNow`: hỏi vân tay ngay. Người dùng vừa tự bấm khoá thì không hỏi. */
+export function Locked({ askNow, onDone }: { askNow: boolean; onDone: () => void }) {
   const { confirm } = useFeedback();
   const [, run] = useTask();
+  const [biometric, setBiometric] = useState(false);
+  const asked = useRef(false);
+  const byBiometric = () => run(async () => { await api.unlockBiometric(); onDone(); });
+  useEffect(() => {
+    if (!isPhone || asked.current) return;
+    asked.current = true;
+    api.phoneInfo().then((info) => {
+      setBiometric(info.biometric_enabled);
+      if (info.biometric_enabled && askNow && document.visibilityState === "visible") byBiometric();
+    }, () => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Quay lại ứng dụng thì hỏi luôn.
+  useEffect(() => {
+    if (!biometric) return;
+    let left = 0;
+    const change = () => {
+      if (document.visibilityState === "hidden") left = Date.now();
+      else if (left && Date.now() - left > 1000) byBiometric();
+    };
+    document.addEventListener("visibilitychange", change);
+    return () => document.removeEventListener("visibilitychange", change);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [biometric]);
   return (
     <Gate title="Mở khoá Smart Vault">
+      {biometric && <Button look="main" onClick={byBiometric}><Fingerprint size={20} /> Mở bằng vân tay hoặc khuôn mặt</Button>}
       <OpenForm action="Mở khoá"
         open={async (p) => { await api.unlock(p); onDone(); }}
         recover={async (c, p) => { await api.unlockWithRecovery(c, p); onDone(); }} />

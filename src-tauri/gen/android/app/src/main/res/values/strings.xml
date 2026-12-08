@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Smart Vault</string>
+    <string name="main_activity_title">Smart Vault</string>
+    <string name="unlock_title">Mở khoá Smart Vault</string>
+    <string name="master_password">Mật khẩu chính</string>
+    <string name="unlock">Mở khoá</string>
+    <string name="search">Tìm kiếm</string>
+    <string name="nothing_found">Không có tài khoản nào khớp.</string>
+    <string name="remember_app">Chọn một tài khoản. Lần sau Smart Vault sẽ gợi ý sẵn tài khoản này trong ứng dụng.</string>
+</resources>

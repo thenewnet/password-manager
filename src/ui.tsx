@@ -3,6 +3,7 @@ import {
   createContext, useCallback, useContext, useEffect, useId, useRef, useState,
   type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode,
 } from "react";
+import { useBack } from "./back";
 import { errorText, MIN_PASSWORD, type Kind } from "./api";
 
 export const KINDS: Record<Kind, { label: string; plural: string; icon: typeof Globe }> = {
@@ -84,6 +85,7 @@ export function NewPassword({ onReady }: { onReady: (value: string) => void }) {
 export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  useBack(true, onClose);
   useEffect(() => {
     ref.current?.showModal();
   }, []);
@@ -157,7 +159,8 @@ export function useTask() {
     try {
       await f();
     } catch (e) {
-      fail(e);
+      // Lời nhắn rỗng nghĩa là người dùng tự bấm huỷ.
+      if (errorText(e)) fail(e);
     } finally {
       setBusy(false);
     }

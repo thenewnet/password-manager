@@ -4,7 +4,51 @@ use std::net::IpAddr;
 
 use url::{Host, Url};
 
-use crate::model::{Document, EntryData, Kind};
+use crate::{
+    model::{Document, EntryData, Kind},
+    Result,
+};
+
+/// Nơi đang cần điền.
+#[derive(Clone, Debug)]
+pub enum Page {
+    Web(Url),
+    /// Ứng dụng Android: `android://<sha256 chứng chỉ ký>@<tên gói>` và tên hiển thị.
+    /// Có chứng chỉ nên ứng dụng giả trùng tên gói không khớp.
+    App {
+        link: String,
+        name: String,
+    },
+}
+
+impl Page {
+    pub fn web(url: &str) -> Option<Page> {
+        Url::parse(url)
+            .ok()
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+            .map(Page::Web)
+    }
+
+    pub fn app(link: &str, name: &str) -> Option<Page> {
+        let (hash, package) = link.strip_prefix(APP_SCHEME)?.split_once('@')?;
+        let ok = |s: &str| {
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        };
+        (ok(hash) && ok(package)).then(|| Page::App {
+            link: link.to_owned(),
+            name: if name.trim().is_empty() {
+                package
+            } else {
+                name.trim()
+            }
+            .to_owned(),
+        })
+    }
+}
+
+const APP_SCHEME: &str = "android://";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Match {
@@ -43,6 +87,9 @@ fn compare(saved: &str, page: &Url) -> Option<Match> {
         format!("https://{saved}")
     })
     .ok()?;
+    if !matches!(saved.scheme(), "http" | "https") {
+        return None;
+    }
     let (saved_host, page_host) = (host_of(&saved)?, host_of(page)?);
     let local = is_local(&page_host);
     // Không điền mật khẩu của trang https vào bản http của nó. Ghi địa chỉ nội bộ
@@ -69,22 +116,33 @@ fn compare(saved: &str, page: &Url) -> Option<Match> {
 }
 
 /// Trường URL của một mục có thể chứa nhiều địa chỉ, cách nhau bằng dấu phẩy hoặc khoảng trắng.
-pub fn matches(data: &EntryData, page: &Url) -> Option<Match> {
-    data.url
-        .split([',', ' ', '\n'])
-        .filter(|s| !s.is_empty())
-        .filter_map(|saved| compare(saved, page))
-        .max()
+fn addresses(url: &str) -> impl Iterator<Item = &str> {
+    url.split([',', ' ', '\n']).filter(|s| !s.is_empty())
 }
 
-pub fn parse_page(url: &str) -> Option<Url> {
-    Url::parse(url)
-        .ok()
-        .filter(|u| matches!(u.scheme(), "http" | "https"))
+pub fn matches(data: &EntryData, page: &Page) -> Option<Match> {
+    match page {
+        Page::Web(page) => addresses(&data.url)
+            .filter_map(|saved| compare(saved, page))
+            .max(),
+        Page::App { link, .. } => addresses(&data.url)
+            .any(|saved| saved == link)
+            .then_some(Match::Exact),
+    }
+}
+
+/// Ghi nhớ ứng dụng này cho mục, sau khi người dùng tự chọn mục để điền vào nó.
+pub fn link(data: &mut EntryData, page: &Page) {
+    if let (Page::App { link, .. }, None) = (page, matches(data, page)) {
+        if !data.url.trim().is_empty() {
+            data.url.push_str(", ");
+        }
+        data.url.push_str(link);
+    }
 }
 
 /// Các mục dùng được cho trang, khớp chính xác đứng trước, mới sửa đứng trước.
-pub fn find<'a>(doc: &'a Document, page: &Url) -> Vec<(&'a str, &'a EntryData, Match)> {
+pub fn find<'a>(doc: &'a Document, page: &Page) -> Vec<(&'a str, &'a EntryData, Match)> {
     let mut found: Vec<_> = doc
         .entries
         .iter()
@@ -118,7 +176,7 @@ pub enum Capture {
 }
 
 /// So tài khoản vừa đăng nhập trên web với kho.
-pub fn classify(doc: &Document, page: &Url, username: &str, password: &str) -> Capture {
+pub fn classify(doc: &Document, page: &Page, username: &str, password: &str) -> Capture {
     let mut update = None;
     for (id, data, _) in find(doc, page) {
         let same_user = data.username.eq_ignore_ascii_case(username);
@@ -133,15 +191,43 @@ pub fn classify(doc: &Document, page: &Url, username: &str, password: &str) -> C
     update.map_or(Capture::New, Capture::Update)
 }
 
-pub fn new_entry(page: &Url, username: &str, password: &str) -> EntryData {
-    let host = host_of(page).unwrap_or_default();
+pub fn new_entry(page: &Page, username: &str, password: &str) -> EntryData {
+    let (title, url) = match page {
+        Page::Web(page) => {
+            let host = host_of(page).unwrap_or_default();
+            let title = host.strip_prefix("www.").unwrap_or(&host).to_owned();
+            (title, page.origin().ascii_serialization())
+        }
+        Page::App { link, name } => (name.clone(), link.clone()),
+    };
     EntryData {
         kind: Kind::Login,
-        title: host.strip_prefix("www.").unwrap_or(&host).to_owned(),
+        title,
         username: username.to_owned(),
         password: password.to_owned(),
-        url: page.origin().ascii_serialization(),
+        url,
         ..Default::default()
+    }
+}
+
+/// Lưu tài khoản vừa dùng: cập nhật mục cũ nếu cùng tài khoản, không thì tạo mục mới.
+pub fn store(
+    doc: &mut Document,
+    device: &str,
+    page: &Page,
+    username: &str,
+    password: &str,
+) -> Result<()> {
+    match classify(doc, page, username, password) {
+        Capture::Known => Ok(()),
+        Capture::Update(id) => {
+            let mut data = doc.live(&id)?.data.clone();
+            data.password = password.to_owned();
+            doc.save(device, Some(&id), data).map(|_| ())
+        }
+        Capture::New => doc
+            .save(device, None, new_entry(page, username, password))
+            .map(|_| ()),
     }
 }
 
@@ -155,7 +241,7 @@ mod tests {
                 url: saved.into(),
                 ..Default::default()
             },
-            &parse_page(page).unwrap(),
+            &Page::web(page).unwrap(),
         )
     }
 
@@ -199,14 +285,14 @@ mod tests {
         ] {
             assert_eq!(check(saved, page), want, "{saved} trên {page}");
         }
-        assert!(parse_page("file:///etc/passwd").is_none());
-        assert!(parse_page("javascript:alert(1)").is_none());
+        assert!(Page::web("file:///etc/passwd").is_none());
+        assert!(Page::web("javascript:alert(1)").is_none());
     }
 
     #[test]
     fn capture_rules() {
         let mut doc = Document::default();
-        let page = parse_page("https://portal.smartaio.vn/login").unwrap();
+        let page = Page::web("https://portal.smartaio.vn/login").unwrap();
         assert_eq!(classify(&doc, &page, "trung", "1"), Capture::New);
         let id = doc.save("d", None, new_entry(&page, "trung", "1")).unwrap();
         assert_eq!(classify(&doc, &page, "Trung", "1"), Capture::Known);
@@ -218,5 +304,38 @@ mod tests {
         assert_eq!(classify(&doc, &page, "khac", "1"), Capture::New);
         doc.set_trashed("d", &id, true).unwrap();
         assert!(find(&doc, &page).is_empty());
+    }
+
+    #[test]
+    fn android_apps() {
+        let page = Page::app("android://AbC-_1@com.vcb", "VCB Digibank").unwrap();
+        let fake = Page::app("android://khac@com.vcb", "VCB Digibank").unwrap();
+        let mut doc = Document::default();
+        store(&mut doc, "d", &page, "0900", "1").unwrap();
+        assert_eq!(find(&doc, &page)[0].1.title, "VCB Digibank");
+        assert!(find(&doc, &fake).is_empty());
+        store(&mut doc, "d", &page, "0900", "2").unwrap();
+        assert_eq!(doc.entries.len(), 1);
+
+        let web = Page::web("https://vcb.com.vn").unwrap();
+        let mut data = new_entry(&web, "a", "b");
+        link(&mut data, &page);
+        link(&mut data, &page);
+        assert_eq!(data.url, "https://vcb.com.vn, android://AbC-_1@com.vcb");
+        assert!(matches(&data, &web).is_some() && matches(&data, &page).is_some());
+        // Tên gói trông như tên miền không được khớp với trang web.
+        let odd = EntryData {
+            url: "android://x@github.com".into(),
+            ..Default::default()
+        };
+        assert!(matches(&odd, &Page::web("https://github.com").unwrap()).is_none());
+        for bad in [
+            "android://@a",
+            "android://a",
+            "android://a@b, https://evil.vn",
+            "https://a@b",
+        ] {
+            assert!(Page::app(bad, "").is_none(), "{bad}");
+        }
     }
 }

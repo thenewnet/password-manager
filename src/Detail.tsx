@@ -1,6 +1,6 @@
 import { ClipboardCopy, Copy, Download, ExternalLink, Eye, EyeOff, FileText, Paperclip, Pencil, RotateCcw, Terminal, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, dateTime, fileSize, type Detail as Data, type FileInfo, type FileKind } from "./api";
+import { api, isPhone, dateTime, fileSize, type Detail as Data, type FileInfo, type FileKind } from "./api";
 import { Button, Dialog, IconButton, KeyTag, KINDS, useFeedback, useTask } from "./ui";
 
 const FILE_KINDS: Record<FileKind, string> = {
@@ -113,7 +113,11 @@ export function Detail({ id, version, onEdit, onChanged }: { id: string; version
 
   const d = item.data;
   const changed = (text: string) => { toast(text); onChanged(); };
-  const firstUrl = d.url.split(/[,\s]+/)[0];
+  // Bản Android ghi ứng dụng đã liên kết thành android://chứng-chỉ@tên.gói trong cùng ô địa chỉ.
+  const addresses = d.url.split(/[,\s]+/).filter(Boolean);
+  const apps = addresses.filter((a) => a.startsWith("android://")).map((a) => a.split("@")[1]);
+  const sites = addresses.filter((a) => !a.startsWith("android://"));
+  const firstUrl = sites[0] ?? "";
   const href = /^https?:\/\//.test(firstUrl) ? firstUrl : `https://${firstUrl}`;
   const plain = (label: string, value: string, extra?: ReactNode) => value && (
     <Line label={label} actions={<>{extra}<IconButton label={`Chép ${label.toLowerCase()}`} onClick={() => copy.text(value, label.toLowerCase())}><Copy size={18} /></IconButton></>}>
@@ -151,7 +155,8 @@ export function Detail({ id, version, onEdit, onChanged }: { id: string; version
         {plain("Địa chỉ máy chủ", d.host && d.port ? `${d.host}:${d.port}` : d.host)}
         {plain("Tên đăng nhập", d.username)}
         {item.has_password && <Secret key={`p${item.updated_at}`} id={id} field={null} label="Mật khẩu" />}
-        {plain("Trang web", d.url, <IconButton label="Mở trang web" onClick={() => run(() => api.openUrl(href))}><ExternalLink size={18} /></IconButton>)}
+        {plain("Trang web", sites.join(", "), <IconButton label="Mở trang web" onClick={() => run(() => api.openUrl(href))}><ExternalLink size={18} /></IconButton>)}
+        {apps.length > 0 && <Line label="Ứng dụng Android">{apps.join(", ")}</Line>}
         {d.host && (
           <Line label="Lệnh SSH" actions={<IconButton label="Chép lệnh SSH" onClick={() => copy.text(sshCommand(d), "lệnh SSH")}><Terminal size={18} /></IconButton>}>
             <code className="mono">{sshCommand(d)}</code>
@@ -169,10 +174,9 @@ export function Detail({ id, version, onEdit, onChanged }: { id: string; version
         {item.files.length > 0 && <ul className="files">{item.files.map((f) => <FileRow key={f.id} file={f} readOnly={item.trashed} onChanged={onChanged} />)}</ul>}
         {!item.trashed && (
           <button type="button" className="drop-hint" disabled={busy} onClick={() => run(async () => {
-            const paths = await api.pickFiles();
-            if (paths.length) { await api.addFiles(id, paths); changed("Đã thêm file"); }
+            if (await api.attachPicked(id)) changed("Đã thêm file");
           })}>
-            <Paperclip size={18} /> Kéo file .agekey, khoá SSH, .pem, .env vào đây hoặc bấm để chọn
+            <Paperclip size={18} /> {isPhone ? "Chọn file .agekey, khoá SSH, .pem, .env" : "Kéo file .agekey, khoá SSH, .pem, .env vào đây hoặc bấm để chọn"}
           </button>
         )}
       </section>

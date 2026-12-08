@@ -58,6 +58,31 @@ impl OAuthClient {
     }
 }
 
+/// Nội dung mã QR chuyển thiết lập Google từ máy tính sang điện thoại. Không chứa khoá kho hay
+/// token: điện thoại vẫn phải đăng nhập Google và nhập mật khẩu chính.
+#[derive(Serialize, Deserialize)]
+pub struct Invite {
+    pub client: OAuthClient,
+    pub folder: DriveFolder,
+}
+
+const INVITE: &str = "smart-vault:";
+
+impl Invite {
+    pub fn to_text(&self) -> String {
+        format!(
+            "{INVITE}{}",
+            serde_json::to_string(self).expect("luôn serialize được")
+        )
+    }
+
+    pub fn parse(text: &str) -> Result<Invite> {
+        text.strip_prefix(INVITE)
+            .and_then(|json| serde_json::from_str(json).ok())
+            .ok_or_else(|| Error::Invalid("Đây không phải mã QR của Smart Vault.".into()))
+    }
+}
+
 /// Thông tin đăng nhập. Chỉ được lưu sau khi mã hoá bằng khoá kho.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct GoogleAuth {

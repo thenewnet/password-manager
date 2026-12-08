@@ -183,6 +183,26 @@ impl Vault {
         Ok(vault)
     }
 
+    /// Dữ liệu để mở lại kho mà không cần mật khẩu. Người gọi phải cất nó trong vùng bảo mật của
+    /// hệ điều hành (Android Keystore, khoá bằng vân tay).
+    pub fn quick_token(&self) -> Zeroizing<Vec<u8>> {
+        let mut token = Zeroizing::new(self.key.bytes().to_vec());
+        token.extend(self.keyring.generation.to_le_bytes());
+        token
+    }
+
+    /// Đổi mật khẩu chính ở bất kỳ máy nào cũng làm token cũ hết hiệu lực.
+    pub fn unlock_with_token(dir: &Path, token: &[u8]) -> Result<Vault> {
+        let keyring = read_keyring(dir)?;
+        let (key, generation) = token.split_at_checked(32).ok_or(Error::WrongPassword)?;
+        if generation != keyring.generation.to_le_bytes() {
+            return Err(Error::WrongPassword);
+        }
+        let key = Key::from_slice(key)?;
+        keyring.verify(&key).map_err(|_| Error::WrongPassword)?;
+        Vault::load(dir, key, keyring)
+    }
+
     fn load(dir: &Path, key: Key, keyring: Keyring) -> Result<Vault> {
         let context = local_context(&keyring.vault_id);
         let plain = crypto::open(&key.derive("local"), &context, &fs::read(dir.join(LOCAL))?)?;

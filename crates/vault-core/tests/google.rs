@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use tiny_http::{Header, Method, Response, Server};
 use url::Url;
 use vault_core::{
-    google::{Drive, DriveStore, Endpoints, OAuthClient},
+    google::{Drive, DriveFolder, DriveStore, Endpoints, Invite, OAuthClient},
     model::EntryData,
     sync,
     vault::{Storage, Vault},
@@ -332,4 +332,13 @@ fn login_denied_cancelled_or_wrong_client() {
     assert!(Drive::login(client(), e, &AtomicBool::new(true), |_| Ok(())).is_err());
     assert!(OAuthClient::from_json(br#"{"web":{"client_id":"a","client_secret":"b"}}"#).is_err());
     assert!(OAuthClient::from_json(b"khong phai json").is_err());
+    let invite = Invite {
+        client: client(),
+        folder: DriveFolder {
+            id: "f".into(),
+            name: "Kho".into(),
+        },
+    };
+    assert_eq!(Invite::parse(&invite.to_text()).unwrap().folder.id, "f");
+    assert!(Invite::parse("https://example.com").is_err());
 }

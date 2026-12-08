@@ -1,7 +1,9 @@
-import { ExternalLink, Folder, FolderOpen, LogIn } from "lucide-react";
+import { ExternalLink, Folder, FolderOpen, LogIn, QrCode } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type Chosen, type DriveFolder } from "./api";
-import { Button, Field, useTask } from "./ui";
+import { createPortal } from "react-dom";
+import { api, isPhone, type Chosen, type DriveFolder } from "./api";
+import { useBack } from "./back";
+import { Button, Field, useFeedback, useTask } from "./ui";
 
 const CONSOLE = "https://console.cloud.google.com";
 
@@ -39,8 +41,65 @@ function Guide({ onReady }: { onReady: () => void }) {
   );
 }
 
+/** Ống kính nằm phía sau trang, nên trong lúc quét trang phải trong suốt. */
+function Scanner({ onText, onClose, onFail }: { onText: (text: string) => void; onClose: () => void; onFail: (e: unknown) => void }) {
+  useEffect(() => {
+    let alive = true;
+    const root = document.documentElement;
+    const scanner = import("@tauri-apps/plugin-barcode-scanner");
+    root.classList.add("scanning");
+    (async () => {
+      const { scan, checkPermissions, requestPermissions, Format } = await scanner;
+      if ((await checkPermissions()) !== "granted" && (await requestPermissions()) !== "granted")
+        throw "Hãy cho phép Smart Vault dùng camera để quét mã, hoặc chọn file JSON.";
+      if (!alive) return;
+      const { content } = await scan({ windowed: true, formats: [Format.QRCode] });
+      if (alive) onText(content);
+    })().catch((e) => alive && onFail(e));
+    return () => {
+      alive = false;
+      root.classList.remove("scanning");
+      scanner.then((s) => s.cancel()).catch(() => {});
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return createPortal(
+    <div className="scanner">
+      <p>Đưa mã QR trên máy tính vào khung</p>
+      <div className="scanner-frame" />
+      <Button onClick={onClose}>Huỷ</Button>
+    </div>,
+    document.body,
+  );
+}
+
+function FromComputer({ onInvite, onManual }: { onInvite: (folder: DriveFolder) => void; onManual: () => void }) {
+  const [scanning, setScanning] = useState(false);
+  const { fail } = useFeedback();
+  const [, run] = useTask();
+  const stop = () => setScanning(false);
+  useBack(scanning, stop);
+  return (
+    <>
+      <p>Đã dùng Smart Vault trên máy tính? Lấy thiết lập từ đó:</p>
+      <ol className="steps">
+        <li>Trên máy tính, mở Cài đặt, phần Điện thoại, bấm Hiện mã QR.</li>
+        <li>Quét mã bằng nút dưới đây rồi đăng nhập cùng tài khoản Google.</li>
+      </ol>
+      <div className="row">
+        <Button look="main" onClick={() => setScanning(true)}><QrCode size={18} /> Quét mã QR</Button>
+        <Button look="quiet" onClick={onManual}>Thiết lập từ đầu</Button>
+      </div>
+      {scanning && <Scanner onClose={stop} onFail={(e) => { stop(); fail(e); }}
+        onText={(text) => { stop(); run(async () => onInvite(await api.acceptInvite(text))); }} />}
+    </>
+  );
+}
+
 function GoogleStorage({ builtIn, onChosen }: { builtIn: boolean; onChosen: (c: Chosen) => void }) {
   const [ready, setReady] = useState(builtIn);
+  const [invited, setInvited] = useState<DriveFolder | null>(null);
+  const [manual, setManual] = useState(!isPhone || builtIn);
   const [account, setAccount] = useState<{ email: string; folders: DriveFolder[] } | null>(null);
   const [name, setName] = useState("Smart Vault");
   const [busy, run] = useTask();
@@ -70,6 +129,8 @@ function GoogleStorage({ builtIn, onChosen }: { builtIn: boolean; onChosen: (c: 
         </Button>
       </>
     );
+  if (!ready && !manual)
+    return <FromComputer onManual={() => setManual(true)} onInvite={(folder) => { setInvited(folder); setReady(true); }} />;
   if (!ready) return <Guide onReady={() => setReady(true)} />;
   return (
     <>
@@ -78,12 +139,17 @@ function GoogleStorage({ builtIn, onChosen }: { builtIn: boolean; onChosen: (c: 
         được phần còn lại trong Drive của bạn.
       </p>
       <div className="row">
-        <Button look="main" busy={busy} onClick={() => run(async () => setAccount(await api.googleLogin()))}>
+        <Button look="main" busy={busy} onClick={() => run(async () => {
+          const account = await api.googleLogin();
+          if (invited) onChosen(await api.googleUseFolder(invited.id, invited.name));
+          else setAccount(account);
+        })}>
           <LogIn size={18} /> {busy ? "Đang chờ bạn đăng nhập…" : "Đăng nhập Google"}
         </Button>
         {busy && <Button onClick={() => api.googleCancel()}>Huỷ</Button>}
-        {!busy && !builtIn && <Button look="quiet" onClick={() => setReady(false)}>Chọn file JSON khác</Button>}
+        {!busy && !builtIn && <Button look="quiet" onClick={() => { setReady(false); setInvited(null); }}>Làm lại bước trước</Button>}
       </div>
+      {busy && isPhone && <p className="hint">Đồng ý xong mà trình duyệt vẫn tải mãi thì quay lại đây, việc kết nối sẽ chạy tiếp.</p>}
     </>
   );
 }
@@ -93,10 +159,12 @@ export function StoragePicker({ builtIn, onChosen }: { builtIn: boolean; onChose
   const [folders, setFolders] = useState<string[] | null>(null);
   const [busy, run] = useTask();
   useEffect(() => {
+    if (isPhone) return;
     api.suggestFolders().then(setFolders, () => setFolders([]));
   }, []);
   const use = (path: string) => run(async () => onChosen(await api.useFolder(path)));
 
+  if (isPhone) return <div className="stack"><GoogleStorage builtIn={builtIn} onChosen={onChosen} /></div>;
   return (
     <div className="stack">
       <div className="switch" role="radiogroup" aria-label="Cách lưu lên Google Drive">
