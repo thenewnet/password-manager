@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Giao diện chỉ được nghe sự kiện; mọi thao tác file, clipboard và trình duyệt đều do Rust thực hiện.",
+  "windows": ["main"],
+  "permissions": ["core:event:default"]
+}

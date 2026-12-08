@@ -1,0 +1,10 @@
+/target
+node_modules
+/dist
+src-tauri/gen
+*.tsbuildinfo
+.env
+# Không bao giờ commit khoá hoặc thông tin OAuth
+*.agekey
+*.pem
+client_secret*.json

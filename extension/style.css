@@ -1,0 +1,21 @@
+:root { color-scheme: light; font: 15px/1.5 "Be Vietnam Pro", system-ui, sans-serif; color: #10303b; background: #fff; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1 { font-size: 17px; margin: 0; font-weight: 600; }
+p { margin: 0; color: #4d6a73; }
+button { font: inherit; color: inherit; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; background: #e8f0f1; }
+button.main { background: #f4b92a; font-weight: 600; }
+button:focus-visible, input:focus-visible { outline: 2px solid #1f6f86; outline-offset: 2px; }
+label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+input[type=checkbox] { margin: 4px 0 0; accent-color: #1f6f86; }
+.popup { width: 330px; padding: 16px; display: grid; gap: 12px; }
+.popup ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.popup li { padding: 8px 12px; border-radius: 8px; background: #e8f0f1; }
+.popup li b { display: block; font-weight: 600; }
+.popup li span { color: #4d6a73; font-size: 13.5px; }
+.popup hr { border: 0; border-top: 1px solid #d3dfe1; margin: 0; width: 100%; }
+.connect { max-width: 520px; margin: 14vh auto 0; padding: 0 24px; display: grid; gap: 18px; justify-items: start; }
+.connect img { width: 64px; }
+.connect h1 { font-size: 28px; line-height: 1.25; letter-spacing: -.01em; }
+.code { font: 600 40px/1 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .12em; background: #e8f0f1; padding: 18px 22px; border-radius: 10px; }
+[hidden] { display: none !important; }

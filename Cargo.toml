@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/vault-core", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+# Argon2 không tối ưu thì chậm hàng chục giây, nên luôn tối ưu dependency kể cả khi dev.
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
