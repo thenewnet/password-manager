@@ -6,7 +6,7 @@ import "./style.css";
 import { listen } from "@tauri-apps/api/event";
 import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, errorText, type Pair, type Status } from "./api";
+import { api, errorText, isPhone, type Pair, type Status } from "./api";
 import { Locked, Setup } from "./Entry";
 import { Button, Dialog, FeedbackProvider } from "./ui";
 import { Vault } from "./Vault";
@@ -34,8 +34,18 @@ function App() {
   const [error, setError] = useState("");
   const refresh = useCallback(() => void api.status().then(setStatus, (e) => setError(errorText(e))), []);
   useEffect(() => {
+    // Đang thiết lập thì chỉ người dùng mới kết thúc được, không thì mất màn hình mã khôi phục.
+    const follow = () =>
+      void api.status().then((next) => setStatus((now) => (now?.phase === "setup" ? now : next)), () => {});
     refresh();
-    const stop = listen("locked", refresh);
+    const stops = [listen("locked", follow), listen("unlocked", follow)];
+    // Điện thoại: quay lại ứng dụng thì kiểm tra khoá và lấy thay đổi mới.
+    const shown = () => {
+      if (document.visibilityState !== "visible") return;
+      follow();
+      api.syncNow();
+    };
+    if (isPhone) document.addEventListener("visibilitychange", shown);
     let last = 0;
     const active = () => {
       if (Date.now() - last > 10_000) { last = Date.now(); api.activity(); }
@@ -43,7 +53,8 @@ function App() {
     const events = ["pointerdown", "pointermove", "keydown", "wheel"];
     events.forEach((e) => addEventListener(e, active, { passive: true }));
     return () => {
-      stop.then((f) => f());
+      stops.forEach((s) => s.then((f) => f()));
+      document.removeEventListener("visibilitychange", shown);
       events.forEach((e) => removeEventListener(e, active));
     };
   }, [refresh]);
@@ -52,7 +63,7 @@ function App() {
   if (!status) return null;
   if (status.phase === "setup") return <Setup status={status} onDone={refresh} />;
   if (status.phase === "locked") return <Locked onDone={refresh} />;
-  return <><Vault status={status} refresh={refresh} /><PairDialog /></>;
+  return <><Vault status={status} refresh={refresh} />{!isPhone && <PairDialog />}</>;
 }
 
 createRoot(document.getElementById("root")!).render(

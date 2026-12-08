@@ -287,3 +287,20 @@ fn moving_storage_copies_everything() {
     let b = Vault::join(&rig.dir("b"), PW, storage, None, &FolderStore::new(&new)).unwrap();
     assert_eq!(&b.read_attachment(&file).unwrap().1[..], b"pem");
 }
+
+#[test]
+fn quick_token_dies_with_the_password() {
+    let rig = Rig::new();
+    let (mut a, _) = rig.create("a");
+    let token = a.quick_token();
+    assert!(Vault::unlock_with_token(&rig.dir("a"), &token).is_ok());
+    assert!(Vault::unlock_with_token(&rig.dir("a"), &token[..20]).is_err());
+    let other = Rig::new();
+    let (b, _) = other.create("b");
+    assert!(Vault::unlock_with_token(&rig.dir("a"), &b.quick_token()).is_err());
+    a.change_password(PW, "mật khẩu mới dài").unwrap();
+    assert!(matches!(
+        Vault::unlock_with_token(&rig.dir("a"), &token),
+        Err(Error::WrongPassword)
+    ));
+}

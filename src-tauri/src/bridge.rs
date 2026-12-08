@@ -6,10 +6,9 @@ use interprocess::local_socket::{prelude::*, GenericFilePath, ListenerOptions};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tauri::{Emitter, Manager};
-use url::Url;
+use tauri::Manager;
 use vault_core::{
-    autofill::{self, Capture, Match},
+    autofill::{self, Capture, Match, Page},
     generator,
     store::write_atomic,
     Error, Result,
@@ -17,7 +16,7 @@ use vault_core::{
 
 use crate::{
     host,
-    state::{lock, Shared},
+    state::{lock, PairRequest, Shared},
 };
 
 #[derive(Deserialize)]
@@ -55,12 +54,6 @@ enum Request {
     Generate {
         token: String,
     },
-}
-
-pub struct PairRequest {
-    pub code: String,
-    pub browser: String,
-    pub answer: mpsc::Sender<bool>,
 }
 
 pub fn start(app: Shared) -> Result<()> {
@@ -105,7 +98,7 @@ pub fn start(app: Shared) -> Result<()> {
 }
 
 pub fn show_window(app: &Shared) {
-    if let Some(window) = app.handle.get_webview_window("main") {
+    if let Some(window) = app.handle().ok().and_then(|h| h.get_webview_window("main")) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -119,11 +112,12 @@ fn short_code(token: &str) -> String {
     format!("{n:06}")
 }
 
-fn page(url: &str) -> Result<Url> {
-    autofill::parse_page(url).ok_or(Error::NotFound)
+fn page(url: &str) -> Result<Page> {
+    Page::web(url).ok_or(Error::NotFound)
 }
 
 fn answer(app: &Shared, request: Request) -> Result<Value> {
+    app.enforce_auto_lock();
     let require = |token: &str| {
         app.read(|v| {
             if v.is_paired(token) {
@@ -202,23 +196,10 @@ fn answer(app: &Shared, request: Request) -> Result<Value> {
             require(&token)?;
             let page = page(&url)?;
             app.write(|v| {
-                v.edit(
-                    |doc, device| match autofill::classify(doc, &page, &username, &password) {
-                        Capture::Known => Ok(()),
-                        Capture::Update(id) => {
-                            let mut data = doc.live(&id)?.data.clone();
-                            data.password = password.clone();
-                            doc.save(device, Some(&id), data).map(|_| ())
-                        }
-                        Capture::New => {
-                            let data = autofill::new_entry(&page, &username, &password);
-                            doc.save(device, None, data).map(|_| ())
-                        }
-                    },
-                )
+                v.edit(|doc, device| autofill::store(doc, device, &page, &username, &password))
             })?;
             app.touch();
-            let _ = app.handle.emit("changed", ());
+            app.emit("changed", ());
             Ok(json!({}))
         }
         Request::Generate { token } => {
@@ -253,9 +234,7 @@ fn pair(app: &Shared, token: &str, browser: &str) -> Result<Value> {
         browser: browser.clone(),
         answer,
     });
-    let _ = app
-        .handle
-        .emit("pair", json!({ "code": code, "browser": browser }));
+    app.emit("pair", json!({ "code": code, "browser": browser }));
     // Yêu cầu mới hơn sẽ thay `pairing`, làm kênh này đóng và coi như bị từ chối.
     let allowed = reply
         .recv_timeout(Duration::from_secs(120))
@@ -264,13 +243,13 @@ fn pair(app: &Shared, token: &str, browser: &str) -> Result<Value> {
         let mut current = lock(&app.pairing);
         if current.as_ref().is_some_and(|p| p.code == code) {
             *current = None;
-            let _ = app.handle.emit("pair", Value::Null);
+            app.emit("pair", Value::Null);
         }
         return Err(Error::Invalid(
             "Yêu cầu kết nối chưa được chấp nhận.".into(),
         ));
     }
     app.write(|v| v.pair_browser(&browser, token))?;
-    let _ = app.handle.emit("paired", ());
+    app.emit("paired", ());
     Ok(json!({ "paired": true }))
 }

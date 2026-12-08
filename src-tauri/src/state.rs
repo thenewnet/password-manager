@@ -3,7 +3,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicI64, Ordering},
         mpsc::{self, RecvTimeoutError, Sender},
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard, OnceLock,
     },
     thread,
     time::Duration,
@@ -20,12 +20,19 @@ use vault_core::{
     Error, Result,
 };
 
-use crate::{bridge::PairRequest, clipboard::Clip};
+use crate::clipboard::Clip;
 
 const SYNC_EVERY: Duration = Duration::from_secs(60);
 const SYNC_DEBOUNCE: Duration = Duration::from_millis(1500);
 
 pub type Shared = Arc<App>;
+
+/// Trình duyệt đang chờ người dùng cho phép.
+pub struct PairRequest {
+    pub code: String,
+    pub browser: String,
+    pub answer: Sender<bool>,
+}
 
 /// Nơi lưu vừa được chọn trong phần thiết lập nhưng chưa xác nhận.
 #[derive(Clone)]
@@ -46,7 +53,8 @@ pub struct SyncStatus {
 }
 
 pub struct App {
-    pub handle: AppHandle,
+    /// Trống khi Android chỉ chạy dịch vụ tự điền mà chưa mở giao diện.
+    handle: OnceLock<AppHandle>,
     pub base: PathBuf,
     pub dir: PathBuf,
     pub pairing: Mutex<Option<PairRequest>>,
@@ -71,10 +79,10 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl App {
-    pub fn start(handle: AppHandle, base: PathBuf) -> Shared {
+    pub fn start(base: PathBuf) -> Shared {
         let (wake, requests) = mpsc::channel();
         let app = Arc::new(App {
-            handle,
+            handle: OnceLock::new(),
             dir: base.join("vault"),
             base,
             pairing: Mutex::default(),
@@ -106,16 +114,36 @@ impl App {
         let watcher = app.clone();
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(5));
-            // Dùng giờ hệ thống nên thời gian máy ngủ cũng được tính.
-            let idle = now_ms() - watcher.last_activity.load(Ordering::Relaxed);
-            let limit = lock(&watcher.vault)
-                .as_ref()
-                .map(|v| i64::from(v.config().auto_lock_minutes) * 60_000);
-            if limit.is_some_and(|limit| idle >= limit) {
-                watcher.lock_vault();
-            }
+            watcher.enforce_auto_lock();
         });
         app
+    }
+
+    pub fn attach_handle(&self, handle: AppHandle) {
+        let _ = self.handle.set(handle);
+    }
+
+    pub fn handle(&self) -> Result<&AppHandle> {
+        self.handle
+            .get()
+            .ok_or_else(|| Error::Invalid("Hãy mở ứng dụng Smart Vault trước.".into()))
+    }
+
+    pub fn emit<T: Serialize + Clone>(&self, event: &str, payload: T) {
+        if let Some(handle) = self.handle.get() {
+            let _ = handle.emit(event, payload);
+        }
+    }
+
+    /// Khoá nếu đã để quá lâu. Gọi trước khi dùng kho, vì máy ngủ thì luồng canh giờ cũng ngủ.
+    pub fn enforce_auto_lock(self: &Arc<Self>) {
+        let idle = now_ms() - self.last_activity.load(Ordering::Relaxed);
+        let limit = lock(&self.vault)
+            .as_ref()
+            .map(|v| i64::from(v.config().auto_lock_minutes) * 60_000);
+        if limit.is_some_and(|limit| idle >= limit) {
+            self.lock_vault();
+        }
     }
 
     pub fn touch(&self) {
@@ -153,6 +181,7 @@ impl App {
         // Lần mở trước có thể đã tắt trước khi kịp đồng bộ.
         self.dirty.store(true, Ordering::Relaxed);
         self.request_sync();
+        self.emit("unlocked", ());
     }
 
     pub fn replace_drive(&self, drive: Option<Arc<Drive>>) {
@@ -180,7 +209,7 @@ impl App {
                 let _ = sync::run(snapshot, store.as_ref());
             });
         }
-        let _ = self.handle.emit("locked", ());
+        self.emit("locked", ());
     }
 
     pub fn has_unsynced(&self) -> bool {
@@ -242,7 +271,7 @@ impl App {
                     ..Default::default()
                 });
                 if changed {
-                    let _ = self.handle.emit("changed", ());
+                    self.emit("changed", ());
                 }
             }
             Err(Error::Locked) => {}
@@ -261,6 +290,6 @@ impl App {
 
     pub fn publish(&self, status: SyncStatus) {
         *lock(&self.status) = status.clone();
-        let _ = self.handle.emit("sync", status);
+        self.emit("sync", status);
     }
 }

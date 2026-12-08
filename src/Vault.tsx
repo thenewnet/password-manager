@@ -1,7 +1,8 @@
 import { listen, TauriEvent } from "@tauri-apps/api/event";
-import { AlertTriangle, Check, FilePlus2, Layers, Lock, Paperclip, Plus, RefreshCw, Search, Settings as Gear, Tag, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, FilePlus2, Layers, Lock, Paperclip, Plus, RefreshCw, Search, Settings as Gear, Tag, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ago, api, fold, type Kind, type Status, type Summary, type SyncStatus } from "./api";
+import { useBack } from "./back";
+import { ago, api, isPhone, fold, type Kind, type Status, type Summary, type SyncStatus } from "./api";
 import { Detail } from "./Detail";
 import { Editor } from "./Editor";
 import { Settings } from "./Settings";
@@ -61,6 +62,8 @@ export function Vault({ status, refresh }: { status: Status; refresh: () => void
   }, [reload]);
 
   const current = items.find((i) => i.id === selected) ?? null;
+  useBack(!!current, () => setSelected(null));
+  useBack(!!editing, () => setEditing(null));
   const canAttach = !!current && !current.trashed && !editing;
 
   // Thả file: lên mục đang mở thì đính vào mục đó, chỗ khác thì tạo mục mới.
@@ -123,8 +126,9 @@ export function Vault({ status, refresh }: { status: Status; refresh: () => void
   );
 
   return (
-    <div className="vault">
+    <div className={current || editing ? "vault pane-open" : "vault"}>
       <nav className="side" aria-label="Danh mục">
+        <div className="filters">
         {nav({ by: "all" }, "Tất cả", <Layers size={18} />, live.length)}
         {(Object.keys(KINDS) as Kind[]).map((k) => {
           const Icon = KINDS[k].icon;
@@ -134,6 +138,7 @@ export function Vault({ status, refresh }: { status: Status; refresh: () => void
           {tags.map((t) => nav({ by: "tag", tag: t }, t, <Tag size={18} />, live.filter((i) => i.tags.includes(t)).length))}
         </div>}
         <div className="side-group">{nav({ by: "trash" }, "Thùng rác", <Trash2 size={18} />, items.length - live.length)}</div>
+        </div>
         <div className="side-end">
           <SyncLine sync={sync} google={status.storage?.type === "google"} onReconnected={refresh} />
           <button type="button" onClick={() => setSettings(true)}><Gear size={18} /><span>Cài đặt</span></button>
@@ -157,20 +162,22 @@ export function Vault({ status, refresh }: { status: Status; refresh: () => void
             </li>
           ))}
         </ul>
-        {loaded && !shown.length && live.length > 0 && <p className="none">{query ? `Không có mục nào khớp "${query}".` : filter.by === "trash" ? "Thùng rác trống." : "Chưa có mục nào ở đây."}</p>}
+        {loaded && !live.length && filter.by !== "trash" && <div className="none only-narrow"><p>Kho đang trống. Bấm Thêm để cất mật khẩu hoặc file khoá đầu tiên.</p></div>}
+        {loaded && !shown.length && (live.length > 0 || filter.by === "trash") && <p className="none">{query ? `Không có mục nào khớp "${query}".` : filter.by === "trash" ? "Thùng rác trống." : "Chưa có mục nào ở đây."}</p>}
       </section>
 
       <main className="pane" ref={paneRef}>
         {editing ? (
           <Editor key={editing.id ?? "new"} id={editing.id} kind={editing.kind} onCancel={() => setEditing(null)}
             onSaved={(id) => { setEditing(null); setSelected(id); reload(); }} />
-        ) : current ? (
-          <Detail key={current.id} id={current.id} version={version} onEdit={() => setEditing({ id: current.id, kind: current.kind })} onChanged={reload} />
+        ) : current ? (<>
+          <Button look="quiet" className="only-narrow" onClick={() => setSelected(null)}><ArrowLeft size={20} /> Danh sách</Button>
+          <Detail key={current.id} id={current.id} version={version} onEdit={() => setEditing({ id: current.id, kind: current.kind })} onChanged={reload} /></>
         ) : loaded && (
           <div className="empty">
             <FilePlus2 size={40} strokeWidth={1.5} />
             <h1>{live.length ? "Chọn một mục để xem" : "Kho đang trống"}</h1>
-            <p>Kéo thả file khoá như .agekey, id_ed25519 hoặc .pem vào cửa sổ để cất ngay.</p>
+            <p>{isPhone ? "Thêm mật khẩu ở đây, hoặc đăng nhập một ứng dụng rồi chọn lưu." : "Kéo thả file khoá như .agekey, id_ed25519 hoặc .pem vào cửa sổ để cất ngay."}</p>
             {!live.length && <div className="row"><Button onClick={() => start("login")}>Thêm mật khẩu web</Button><Button onClick={() => start("server")}>Thêm máy chủ</Button></div>}
           </div>
         )}

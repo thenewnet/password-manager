@@ -1,0 +1,25 @@
+name: Chuẩn bị build Android
+inputs:
+  target:
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 21
+    - shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal --component clippy --target ${{ inputs.target }}
+        rustup default stable
+        echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+    - uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ inputs.target }}
+    - shell: bash
+      run: npm ci && npm run build

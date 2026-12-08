@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
-import { api, dateTime, type Browser, type Status } from "./api";
+import { api, dateTime, isPhone, type Browser, type PhoneInfo, type Status } from "./api";
 import { RecoveryCode } from "./Entry";
 import { StoragePicker } from "./Storage";
 import { Button, Dialog, Field, NewPassword, PasswordInput, useFeedback, useTask } from "./ui";
@@ -37,6 +37,51 @@ function Browsers() {
       ) : (
         <div><Button busy={busy} onClick={() => run(async () => setPath(await api.installExtension()))}>Cài tiện ích</Button></div>
       )}
+    </section>
+  );
+}
+
+function Phones() {
+  const [qr, setQr] = useState<string | null>();
+  const [busy, run] = useTask();
+  return (
+    <section>
+      <h2>Điện thoại</h2>
+      {qr ? (
+        <>
+          <p>Trong Smart Vault trên điện thoại, bấm Quét mã QR. Điện thoại vẫn cần đăng nhập Google và nhập mật khẩu chính.</p>
+          <img className="qr" alt="Mã QR để thiết lập điện thoại" src={`data:image/svg+xml;utf8,${encodeURIComponent(qr)}`} />
+          <div><Button onClick={() => setQr(undefined)}>Ẩn mã</Button></div>
+        </>
+      ) : qr === null ? (
+        <p>Điện thoại chỉ mở được kho lưu bằng cách đăng nhập thẳng Google. Bấm Đổi nơi lưu ở trên, chọn Đăng nhập thẳng Google, rồi quay lại đây.</p>
+      ) : (
+        <div className="setting"><span>Dùng cùng kho này trên điện thoại Android.</span>
+          <Button busy={busy} onClick={() => run(async () => setQr(await api.phoneQr()))}>Hiện mã QR</Button></div>
+      )}
+    </section>
+  );
+}
+
+function ThisPhone() {
+  const [info, setInfo] = useState<PhoneInfo | null>(null);
+  const [busy, run] = useTask();
+  const load = useCallback(() => api.phoneInfo().then(setInfo, () => {}), []);
+  useEffect(() => void load(), [load]);
+  if (!info) return null;
+  const biometric = (on: boolean) => run(async () => { try { await api.setBiometric(on); } finally { await load(); } });
+  return (
+    <section>
+      <h2>Điện thoại này</h2>
+      <div className="setting"><span>Tự điền trong ứng dụng và trình duyệt</span>
+        {info.autofill_enabled ? <strong>Đang bật</strong> : <Button busy={busy} onClick={() => run(async () => { await api.openAutofillSettings(); await load(); })}>Bật</Button>}
+      </div>
+      <p className="hint">Với Chrome, mở thêm Cài đặt của Chrome, mục Dịch vụ tự động điền, chọn tự động điền bằng dịch vụ khác.</p>
+      <div className="setting"><span>Mở khoá bằng vân tay hoặc khuôn mặt</span>
+        {info.biometric_available
+          ? <Button busy={busy} onClick={() => biometric(!info.biometric_enabled)}>{info.biometric_enabled ? "Tắt" : "Bật"}</Button>
+          : <span className="hint">Cần Android 11 và đã thêm vân tay trong máy</span>}
+      </div>
     </section>
   );
 }
@@ -106,7 +151,7 @@ export function Settings({ status, onChanged, onClose }: { status: Status; onCha
             </div>
           </div>
         </section>
-        <Browsers />
+        {isPhone ? <ThisPhone /> : <><Browsers /><Phones /></>}
         <section>
           <h2>Bảo mật</h2>
           <div className="setting"><label htmlFor="lock">Tự khoá khi không dùng</label>

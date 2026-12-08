@@ -28,9 +28,10 @@ export interface SyncStatus {
   state: "" | "running" | "ok" | "error"; at: number | null; code: string | null; message: string | null; warnings: string[];
 }
 export interface Status {
-  phase: "setup" | "locked" | "unlocked"; storage: Storage | null; auto_lock_minutes: number;
+  platform: "desktop" | "android"; phase: "setup" | "locked" | "unlocked"; storage: Storage | null; auto_lock_minutes: number;
   clipboard_seconds: number; sync: SyncStatus; built_in_google: boolean;
 }
+export interface PhoneInfo { biometric_available: boolean; biometric_enabled: boolean; autofill_enabled: boolean }
 export interface Chosen { label: string; has_vault: boolean }
 export interface Pair { code: string; browser: string }
 export interface Browser { id: string; name: string; paired_at: number }
@@ -66,7 +67,7 @@ export const api = {
   copySecret: (id: string, field: number | null, stamp: Stamp | null = null) =>
     invoke<number>("copy_secret", { id, field, stamp }),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
-  pickFiles: () => invoke<string[]>("pick_files"),
+  attachPicked: (id: string | null) => invoke<string | null>("attach_picked", { id }),
   addFiles: (id: string | null, paths: string[]) => invoke<string>("add_files", { id, paths }),
   previewFile: (id: string) => invoke<string | null>("preview_file", { id }),
   copyFile: (id: string) => invoke<number>("copy_file", { id }),
@@ -84,6 +85,12 @@ export const api = {
   browsers: () => invoke<Browser[]>("list_browsers"),
   removeBrowser: (id: string) => invoke<void>("remove_browser", { id }),
   pendingPair: () => invoke<Pair | null>("pending_pair"),
+  phoneQr: () => invoke<string | null>("phone_qr"),
+  acceptInvite: (text: string) => invoke<DriveFolder>("accept_invite", { text }),
+  phoneInfo: () => invoke<PhoneInfo>("phone_info"),
+  setBiometric: (on: boolean) => invoke<void>("set_biometric", { on }),
+  unlockBiometric: () => invoke<void>("unlock_biometric"),
+  openAutofillSettings: () => invoke<void>("open_autofill_settings"),
   answerPair: (code: string, allow: boolean) => invoke<void>("answer_pair", { code, allow }),
 };
 
@@ -109,3 +116,5 @@ export const fileSize = (n: number) =>
 /** Bỏ dấu để gõ "may chu" vẫn tìm ra "Máy chủ". */
 export const fold = (s: string) =>
   s.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+
+export const isPhone = /Android/.test(navigator.userAgent);

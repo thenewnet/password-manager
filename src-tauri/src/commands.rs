@@ -6,14 +6,13 @@ use std::{
 
 use serde::Serialize;
 use tauri::State;
-use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use vault_core::{
     files::{self, FileKind},
     generator,
-    google::{Drive, DriveFolder, DriveStore, Endpoints, OAuthClient},
+    google::{Drive, DriveFolder, DriveStore, Endpoints, Invite, OAuthClient},
     model::{EntryData, Kind, Stamp},
-    store::{write_atomic, FolderStore},
+    store::FolderStore,
     sync,
     vault::{self, Storage, Vault},
     Error, Result,
@@ -21,7 +20,7 @@ use vault_core::{
 use zeroize::Zeroizing;
 
 use crate::{
-    host,
+    platform::{self, LoadedFile, PhoneInfo},
     state::{lock, App, Pending, Shared, SyncStatus},
 };
 
@@ -63,6 +62,7 @@ async fn run<T: Send + 'static>(
 
 #[derive(Serialize)]
 pub struct Status {
+    platform: &'static str,
     phase: &'static str,
     storage: Option<Storage>,
     auto_lock_minutes: u32,
@@ -74,6 +74,7 @@ pub struct Status {
 #[tauri::command]
 pub async fn status(app: State<'_, Shared>) -> Reply<Status> {
     run(app, |app| {
+        app.enforce_auto_lock();
         let config = vault::exists(&app.dir)
             .then(|| vault::read_config(&app.dir))
             .transpose()?;
@@ -84,6 +85,7 @@ pub async fn status(app: State<'_, Shared>) -> Reply<Status> {
         };
         let sync = lock(&app.status).clone();
         Ok(Status {
+            platform: platform::NAME,
             phase,
             auto_lock_minutes: config.as_ref().map_or(10, |c| c.auto_lock_minutes),
             clipboard_seconds: config.as_ref().map_or(30, |c| c.clipboard_seconds),
@@ -97,6 +99,7 @@ pub async fn status(app: State<'_, Shared>) -> Reply<Status> {
 
 #[tauri::command]
 pub fn activity(app: State<'_, Shared>) {
+    app.enforce_auto_lock();
     app.touch();
 }
 
@@ -130,7 +133,7 @@ pub async fn suggest_folders(app: State<'_, Shared>) -> Reply<Vec<PathBuf>> {
         if cfg!(windows) {
             bases.extend(('D'..='Z').map(|letter| PathBuf::from(format!("{letter}:\\"))));
         }
-        if let Ok(home) = app.handle.path().home_dir() {
+        if let Ok(home) = app.handle()?.path().home_dir() {
             if let Ok(items) = fs::read_dir(home.join("Library/CloudStorage")) {
                 bases.extend(
                     items
@@ -152,11 +155,7 @@ pub async fn suggest_folders(app: State<'_, Shared>) -> Reply<Vec<PathBuf>> {
 
 #[tauri::command]
 pub async fn pick_folder(app: State<'_, Shared>) -> Reply<Option<PathBuf>> {
-    run(app, |app| {
-        let picked = app.handle.dialog().file().blocking_pick_folder();
-        Ok(picked.and_then(|p| p.into_path().ok()))
-    })
-    .await
+    run(app, |app| platform::pick_folder(&app)).await
 }
 
 /// Dùng thẳng thư mục nếu nó trống hoặc đã có kho; nếu đang chứa thứ khác thì tạo thư mục con.
@@ -211,15 +210,10 @@ fn built_in_client() -> Option<OAuthClient> {
 #[tauri::command]
 pub async fn pick_google_client(app: State<'_, Shared>) -> Reply<Option<String>> {
     run(app, |app| {
-        let picked = app
-            .handle
-            .dialog()
-            .file()
-            .add_filter("JSON", &["json"])
-            .blocking_pick_file()
-            .and_then(|p| p.into_path().ok());
-        let Some(path) = picked else { return Ok(None) };
-        let client = OAuthClient::from_json(&fs::read(path)?)?;
+        let Some((_, content)) = platform::pick_files(&app, true)?.pop() else {
+            return Ok(None);
+        };
+        let client = OAuthClient::from_json(&content)?;
         let id = client.id.clone();
         *lock(&app.oauth_client) = Some(client);
         Ok(Some(id))
@@ -230,7 +224,7 @@ pub async fn pick_google_client(app: State<'_, Shared>) -> Reply<Option<String>>
 fn login(app: &App, client: OAuthClient) -> Result<Arc<Drive>> {
     app.cancel_login.store(false, Ordering::Relaxed);
     let drive = Drive::login(client, Endpoints::default(), &app.cancel_login, |url| {
-        app.handle
+        app.handle()?
             .opener()
             .open_url(url, None::<&str>)
             .map_err(|_| Error::Invalid("Không mở được trình duyệt.".into()))
@@ -447,6 +441,7 @@ pub async fn forget_vault(app: State<'_, Shared>) -> Reply<()> {
             vault::forget(&app.dir)
         })?;
         app.replace_drive(None);
+        platform::forget(&app);
         *lock(&app.status) = SyncStatus::default();
         Ok(())
     })
@@ -692,24 +687,45 @@ pub async fn copy_text(app: State<'_, Shared>, text: String) -> Reply<()> {
 
 // ---------- File đính kèm ----------
 
+/// Thêm file vào mục `id`, hoặc tạo mục mới nếu không có. Trả về mã mục.
+fn attach(app: &App, id: Option<String>, loaded: Vec<LoadedFile>) -> Result<String> {
+    let Some((first, _)) = loaded.first() else {
+        return Err(Error::Invalid("Chưa chọn file nào.".into()));
+    };
+    app.write(|v| {
+        let id = match id {
+            Some(id) => id,
+            None => v.edit(|d, dev| {
+                let data = EntryData {
+                    kind: Kind::Key,
+                    title: first.clone(),
+                    ..Default::default()
+                };
+                d.save(dev, None, data)
+            })?,
+        };
+        for (name, content) in &loaded {
+            v.attach(&id, name, content)?;
+        }
+        Ok(id)
+    })
+}
+
+/// Mở hộp chọn file rồi đính vào mục. `None` nếu người dùng bấm huỷ.
 #[tauri::command]
-pub async fn pick_files(app: State<'_, Shared>) -> Reply<Vec<PathBuf>> {
-    run(app, |app| {
-        let picked = app
-            .handle
-            .dialog()
-            .file()
-            .blocking_pick_files()
-            .unwrap_or_default();
-        Ok(picked
-            .into_iter()
-            .filter_map(|p| p.into_path().ok())
-            .collect())
+pub async fn attach_picked(app: State<'_, Shared>, id: Option<String>) -> Reply<Option<String>> {
+    run(app, move |app| {
+        let loaded = platform::pick_files(&app, false)?;
+        if loaded.is_empty() {
+            return Ok(None);
+        }
+        app.touch();
+        attach(&app, id, loaded).map(Some)
     })
     .await
 }
 
-/// Đính file vào mục `id`, hoặc tạo mục mới nếu không có. Trả về mã mục.
+/// Đính các file được kéo thả vào cửa sổ.
 #[tauri::command]
 pub async fn add_files(
     app: State<'_, Shared>,
@@ -717,47 +733,7 @@ pub async fn add_files(
     paths: Vec<PathBuf>,
 ) -> Reply<String> {
     run(app, move |app| {
-        // Đọc hết trước để một file lỗi không để lại mục dở dang.
-        let mut loaded = vec![];
-        for path in &paths {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let meta = fs::metadata(path)?;
-            if !meta.is_file() {
-                return Err(Error::Invalid(format!(
-                    "{name} là thư mục. Hãy chọn từng file."
-                )));
-            }
-            if meta.len() > files::MAX_FILE_BYTES {
-                return Err(Error::FileTooLarge {
-                    name,
-                    max_mb: files::MAX_FILE_BYTES / 1024 / 1024,
-                });
-            }
-            loaded.push((name, Zeroizing::new(fs::read(path)?)));
-        }
-        let Some((first, _)) = loaded.first() else {
-            return Err(Error::Invalid("Chưa chọn file nào.".into()));
-        };
-        app.write(|v| {
-            let id = match id {
-                Some(id) => id,
-                None => v.edit(|d, dev| {
-                    let data = EntryData {
-                        kind: Kind::Key,
-                        title: first.clone(),
-                        ..Default::default()
-                    };
-                    d.save(dev, None, data)
-                })?,
-            };
-            for (name, content) in &loaded {
-                v.attach(&id, name, content)?;
-            }
-            Ok(id)
-        })
+        attach(&app, id, platform::load_files(&paths)?)
     })
     .await
 }
@@ -791,29 +767,18 @@ pub async fn copy_file(app: State<'_, Shared>, id: String) -> Reply<u32> {
 pub async fn export_file(app: State<'_, Shared>, id: String) -> Reply<bool> {
     run(app, move |app| {
         let (name, content) = app.read(|v| v.read_attachment(&id))?;
-        save_as(&app, &name, &content)
+        platform::save_as(&app, &name, &content)
     })
     .await
-}
-
-fn save_as(app: &App, name: &str, content: &[u8]) -> Result<bool> {
-    let target = app
-        .handle
-        .dialog()
-        .file()
-        .set_file_name(name)
-        .blocking_save_file()
-        .and_then(|p| p.into_path().ok());
-    match target {
-        Some(path) => write_atomic(&path, content).map(|_| true),
-        None => Ok(false),
-    }
 }
 
 #[tauri::command]
 pub async fn save_text(app: State<'_, Shared>, name: String, text: String) -> Reply<bool> {
     let text = Zeroizing::new(text);
-    run(app, move |app| save_as(&app, &name, text.as_bytes())).await
+    run(app, move |app| {
+        platform::save_as(&app, &name, text.as_bytes())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -885,7 +850,7 @@ pub async fn open_url(app: State<'_, Shared>, url: String) -> Reply<()> {
                 "Chỉ mở được địa chỉ http hoặc https.".into(),
             ));
         }
-        app.handle
+        app.handle()?
             .opener()
             .open_url(url, None::<&str>)
             .map_err(|_| Error::Invalid("Không mở được trình duyệt.".into()))
@@ -899,9 +864,9 @@ pub async fn open_url(app: State<'_, Shared>, url: String) -> Reply<()> {
 #[tauri::command]
 pub async fn install_extension(app: State<'_, Shared>) -> Reply<PathBuf> {
     run(app, |app| {
-        let dir = host::install(&app.base)?;
+        let dir = platform::install_extension(&app.base)?;
         let _ = app
-            .handle
+            .handle()?
             .opener()
             .open_path(dir.to_string_lossy(), None::<&str>);
         Ok(dir)
@@ -959,4 +924,65 @@ pub fn answer_pair(app: State<'_, Shared>, code: String, allow: bool) {
     if pairing.as_ref().is_some_and(|p| p.code == code) {
         let _ = pairing.take().expect("vừa kiểm tra").answer.send(allow);
     }
+}
+
+// ---------- Điện thoại ----------
+
+/// Ảnh SVG của mã QR để điện thoại quét. `None` nếu kho không lưu bằng cách đăng nhập Google.
+#[tauri::command]
+pub async fn phone_qr(app: State<'_, Shared>) -> Reply<Option<String>> {
+    run(app, |app| {
+        let invite = app.read(|v| {
+            Ok(match (v.google(), &v.config().storage) {
+                (Some(auth), Storage::Google { folder, .. }) => Some(Invite {
+                    client: auth.client.clone(),
+                    folder: folder.clone(),
+                }),
+                _ => None,
+            })
+        })?;
+        let Some(invite) = invite else {
+            return Ok(None);
+        };
+        let code =
+            qrcode::QrCode::with_error_correction_level(invite.to_text(), qrcode::EcLevel::L)
+                .map_err(|_| Error::Invalid("Không tạo được mã QR.".into()))?;
+        Ok(Some(
+            code.render::<qrcode::render::svg::Color>()
+                .min_dimensions(280, 280)
+                .build(),
+        ))
+    })
+    .await
+}
+
+/// Nhận nội dung mã QR vừa quét. Trả về thư mục cần dùng sau khi đăng nhập.
+#[tauri::command]
+pub async fn accept_invite(app: State<'_, Shared>, text: String) -> Reply<DriveFolder> {
+    run(app, move |app| {
+        let invite = Invite::parse(&text)?;
+        *lock(&app.oauth_client) = Some(invite.client);
+        Ok(invite.folder)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn phone_info(app: State<'_, Shared>) -> Reply<PhoneInfo> {
+    run(app, |app| platform::phone_info(&app)).await
+}
+
+#[tauri::command]
+pub async fn set_biometric(app: State<'_, Shared>, on: bool) -> Reply<()> {
+    run(app, move |app| platform::set_biometric(&app, on)).await
+}
+
+#[tauri::command]
+pub async fn unlock_biometric(app: State<'_, Shared>) -> Reply<()> {
+    run(app, |app| platform::unlock_biometric(&app)).await
+}
+
+#[tauri::command]
+pub async fn open_autofill_settings(app: State<'_, Shared>) -> Reply<()> {
+    run(app, |app| platform::open_autofill_settings(&app)).await
 }
