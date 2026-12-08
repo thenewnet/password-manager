@@ -4,7 +4,7 @@ import "@fontsource/be-vietnam-pro/600.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "./style.css";
 import { listen } from "@tauri-apps/api/event";
-import { StrictMode, useCallback, useEffect, useState } from "react";
+import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, errorText, isPhone, type Pair, type Status } from "./api";
 import { Locked, Setup } from "./Entry";
@@ -59,10 +59,13 @@ function App() {
     };
   }, [refresh]);
 
+  const opened = useRef(false);
+  if (status?.phase === "unlocked") opened.current = true;
+
   if (error) return <div className="empty"><h1>Không mở được Smart Vault</h1><p>{error}</p></div>;
   if (!status) return null;
   if (status.phase === "setup") return <Setup status={status} onDone={refresh} />;
-  if (status.phase === "locked") return <Locked onDone={refresh} />;
+  if (status.phase === "locked") return <Locked askNow={!opened.current} onDone={refresh} />;
   return <><Vault status={status} refresh={refresh} />{!isPhone && <PairDialog />}</>;
 }
 

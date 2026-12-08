@@ -260,7 +260,7 @@ def biometric(page):
     assert page.invoke("phone_info")["biometric_available"]
     page.js("window.__r=null;window.__TAURI_INTERNALS__.invoke('set_biometric',{on:true}).then(()=>window.__r='ok',e=>window.__r=JSON.stringify(e));0")
     time.sleep(3); shot("12-van-tay"); finger(); until(lambda: page.js("window.__r"), "bật vân tay"); assert page.js("window.__r") == "ok", page.js("window.__r")
-    page.invoke("lock_command"); page.see("Mở khoá Smart Vault"); time.sleep(3); finger(); page.see("VPS Hostinger")
+    page.invoke("lock_command"); page.click("Mở bằng vân tay"); time.sleep(3); finger(); page.see("VPS Hostinger")
     step("bật và mở bằng vân tay")
 
     page.invoke("lock_command")
@@ -270,7 +270,7 @@ def biometric(page):
 
     sh(f"am start -W -n {PKG}/.MainActivity"); page.see("VPS Hostinger")
     page.invoke("change_password", current=PW, password="another-long-password")
-    page.invoke("lock_command"); time.sleep(3); finger(); page.see("mật khẩu chính đã thay đổi")
+    page.invoke("lock_command"); page.click("Mở bằng vân tay"); time.sleep(3); finger(); page.see("mật khẩu chính đã thay đổi")
     assert not page.invoke("phone_info")["biometric_enabled"]
     step("đổi mật khẩu chính thì vân tay hết hiệu lực")
 

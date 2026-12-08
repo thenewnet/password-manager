@@ -147,7 +147,8 @@ export function Setup({ status, onDone }: { status: Status; onDone: () => void }
   );
 }
 
-export function Locked({ onDone }: { onDone: () => void }) {
+/** `askNow`: hỏi vân tay ngay. Người dùng vừa tự bấm khoá thì không hỏi. */
+export function Locked({ askNow, onDone }: { askNow: boolean; onDone: () => void }) {
   const { confirm } = useFeedback();
   const [, run] = useTask();
   const [biometric, setBiometric] = useState(false);
@@ -158,11 +159,22 @@ export function Locked({ onDone }: { onDone: () => void }) {
     asked.current = true;
     api.phoneInfo().then((info) => {
       setBiometric(info.biometric_enabled);
-      // Vừa tự khoá khi ứng dụng ở nền thì chờ người dùng quay lại mới hỏi.
-      if (info.biometric_enabled && document.visibilityState === "visible") byBiometric();
+      if (info.biometric_enabled && askNow && document.visibilityState === "visible") byBiometric();
     }, () => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Quay lại ứng dụng thì hỏi luôn.
+  useEffect(() => {
+    if (!biometric) return;
+    let left = 0;
+    const change = () => {
+      if (document.visibilityState === "hidden") left = Date.now();
+      else if (left && Date.now() - left > 1000) byBiometric();
+    };
+    document.addEventListener("visibilitychange", change);
+    return () => document.removeEventListener("visibilitychange", change);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [biometric]);
   return (
     <Gate title="Mở khoá Smart Vault">
       {biometric && <Button look="main" onClick={byBiometric}><Fingerprint size={20} /> Mở bằng vân tay hoặc khuôn mặt</Button>}

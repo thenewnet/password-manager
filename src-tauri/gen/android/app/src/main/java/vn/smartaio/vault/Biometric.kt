@@ -1,11 +1,13 @@
 package vn.smartaio.vault
 
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -116,16 +118,33 @@ object Biometric {
   ) {
     if (Build.VERSION.SDK_INT < 30) return failed("Cần Android 11 trở lên.")
     val main = activity.mainExecutor
+    val cancel = CancellationSignal()
+    // Rời màn hình thì huỷ, không để hộp hỏi vân tay đè lên ứng dụng khác.
+    val watcher = object : Application.ActivityLifecycleCallbacks {
+      override fun onActivityStopped(activity: Activity) = cancel.cancel()
+      override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+      override fun onActivityStarted(activity: Activity) = Unit
+      override fun onActivityResumed(activity: Activity) = Unit
+      override fun onActivityPaused(activity: Activity) = Unit
+      override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+      override fun onActivityDestroyed(activity: Activity) = Unit
+    }
+    activity.registerActivityLifecycleCallbacks(watcher)
+    val finished = { activity.unregisterActivityLifecycleCallbacks(watcher) }
     BiometricPrompt.Builder(activity)
       .setTitle(title)
       .setAllowedAuthenticators(BIOMETRIC_STRONG)
       .setConfirmationRequired(false)
-      .setNegativeButton("Dùng mật khẩu chính", main) { _, _ -> failed("") }
+      .setNegativeButton("Dùng mật khẩu chính", main) { _, _ ->
+        finished()
+        failed("")
+      }
       .build()
       .authenticate(
-        BiometricPrompt.CryptoObject(cipher), CancellationSignal(), main,
+        BiometricPrompt.CryptoObject(cipher), cancel, main,
         object : BiometricPrompt.AuthenticationCallback() {
           override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+            finished()
             try {
               ready(result.cryptoObject!!.cipher!!)
             } catch (e: Exception) {
@@ -134,6 +153,7 @@ object Biometric {
           }
 
           override fun onAuthenticationError(code: Int, message: CharSequence) {
+            finished()
             val cancelled = code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ||
               code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
             failed(if (cancelled) "" else message.toString())
