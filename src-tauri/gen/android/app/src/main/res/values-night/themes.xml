@@ -1,7 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
     <style name="Theme.smart_vault" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+        <item name="android:windowBackground">@color/surface</item>
     </style>
 
     <style name="Theme.Unlock" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar.MinWidth">

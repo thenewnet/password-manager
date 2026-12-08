@@ -23,6 +23,7 @@ def step(t): print("✓", t, flush=True)
 
 
 def shot(name):
+    time.sleep(1)
     png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout
     (SHOTS / f"{name}.png").write_bytes(png)
 
@@ -96,18 +97,31 @@ def tap(pattern, t=25):
 def foreground(): return sh("dumpsys activity activities | grep -E 'topResumedActivity|ResumedActivity' | head -1", check=False)
 
 
-def form(web=None):
-    sh("am force-stop vn.smartaio.vault.test"); sh("logcat -c")
-    sh("am start -W -n vn.smartaio.vault.test/.Form" + (f" --es web {web}" if web else ""))
-    time.sleep(3)
+class Form:
+    """Form trong ứng dụng giả. Đọc vị trí ô trước rồi mới chạm, vì uiautomator làm danh sách gợi ý biến mất."""
+
+    def __init__(self, web=None):
+        sh("am force-stop vn.smartaio.vault.test"); sh("logcat -c")
+        sh("am start -W -n vn.smartaio.vault.test/.Form" + (f" --es web {web}" if web else "")); time.sleep(3)
+        self.boxes = until(lambda: [n for n in nodes() if n[1].get("class") == "android.widget.EditText" and "vault.test" in n[1].get("package", "")], "ô nhập")
+        self.row = int(re.findall(r"\d+", sh("wm density"))[-1]) * 56 // 160
+
+    def focus(self):
+        x, y = self.boxes[0][2]; sh(f"input tap {x} {y}"); time.sleep(3)
+
+    def choose(self, index):
+        """Chạm dòng thứ `index` trong danh sách gợi ý, nằm ngay dưới ô."""
+        left, _, _, bottom = map(int, re.findall(r"\d+", self.boxes[0][1]["bounds"]))
+        sh(f"input tap {left + 150} {bottom + self.row * index + self.row // 2}"); time.sleep(1)
+
+    def filled(self, value): until(lambda: f'"{value}"' in sh("logcat -d -s FORM:I"), f"form có {value}", 15)
 
 
-def filled(value): until(lambda: f'"{value}"' in sh("logcat -d -s FORM:I"), f"form có {value}", 15)
-
-
-def focus_form(web):
-    n = until(lambda: next(n for n in nodes() if n[1].get("class") == "android.widget.EditText" and "vault.test" in n[1].get("package", "")), "ô nhập")
-    sh(f"input tap {n[2][0]} {n[2][1]}"); time.sleep(2)
+def offered():
+    """Các tài khoản dịch vụ tự điền vừa đưa ra."""
+    line = until(lambda: [l for l in sh("logcat -d -s VAULT:I").splitlines() if "found=" in l], "dịch vụ tự điền trả lời")[-1]
+    print("   ", line.split("VAULT")[-1].strip(), flush=True)
+    return [x for x in line.split("found=[")[1].rstrip("]").split(", ") if x]
 
 
 def main():
@@ -148,7 +162,7 @@ def main():
     assert PKG in foreground() and page.js("document.querySelector('.pane-open')===null"), "Back phải về danh sách"
     page.click("Cài đặt"); page.see("Đang bật"); shot("04-cai-dat"); sh("input keyevent 4"); time.sleep(1)
     assert page.js("document.querySelector('dialog')===null") and PKG in foreground()
-    page.click("Thêm"); page.see("Thêm mục mới"); shot("05-them"); sh("input keyevent 4"); time.sleep(1)
+    page.click("Thêm"); page.see("Thêm mục mới"); shot("05-them"); page.see("Thêm mục mới", 1); sh("input keyevent 4"); time.sleep(1)
     step("giao diện điện thoại, clipboard, nút Back")
 
     # Chọn file qua trình chọn của Android.
@@ -168,37 +182,40 @@ def main():
     step("thêm và lưu file khoá")
 
     # Trang web đúng địa chỉ.
-    form(SITE + "/login"); focus_form(True); shot("07-goi-y-web"); tap("^trung@example.com$"); filled("trung@example.com|Pw-portal-1")
+    f = Form(SITE + "/login"); f.focus(); shot("07-goi-y-web")
+    assert offered() == ["trung@example.com"]
+    f.choose(0); f.filled("trung@example.com|Pw-portal-1")
     step("tự điền trang web")
-    form("https://portal.example.org/login"); focus_form(True)
-    assert find("Tìm trong Smart Vault") and not find("^trung@example.com$"), "tên miền khác không được gợi ý"
+    f = Form("https://portal.example.org/login"); f.focus()
+    assert offered() == [], "tên miền khác không được gợi ý"
     step("tên miền khác không được gợi ý")
 
     # Ứng dụng gốc: lần đầu tự chọn, lần sau gợi ý sẵn.
-    form(); focus_form(False); tap("Tìm trong Smart Vault"); until(lambda: find("Điền vào App Thu"), "màn chọn"); shot("08-chon-tai-khoan")
-    tap("^Portal$"); filled("trung@example.com|Pw-portal-1")
-    form(); focus_form(False); tap("^trung@example.com$"); filled("trung@example.com|Pw-portal-1")
+    f = Form(); f.focus(); assert offered() == []
+    f.choose(0); until(lambda: find("Điền vào App Thu"), "màn chọn"); shot("08-chon-tai-khoan")
+    tap("^Portal$"); f.filled("trung@example.com|Pw-portal-1")
+    f = Form(); f.focus(); assert offered() == ["trung@example.com"]
+    f.choose(0); f.filled("trung@example.com|Pw-portal-1")
     assert "android://" in page.invoke("get_entry_data", id=portal)["url"]
     step("tự điền trong ứng dụng và ghi nhớ")
 
     # Đăng nhập tài khoản mới thì hỏi lưu.
-    form(); boxes = [n for n in nodes() if n[1].get("class") == "android.widget.EditText"]
-    for n, text in zip(boxes, ("moi@example.com", "Pw-moi-123")):
-        sh(f"input tap {n[2][0]} {n[2][1]}"); time.sleep(1); sh(f"input text {text}"); time.sleep(1)
-    sh("input keyevent 111", check=False)
-    tap("DANGNHAP"); time.sleep(2); shot("09-hoi-luu"); tap("^(Save|SAVE|Lưu|LƯU)$")
+    f = Form(); button = find("DANGNHAP")
+    for n, text in zip(f.boxes, ("moi@example.com", "Pw-moi-123")):
+        sh(f"input tap {n[2][0]} {n[2][1]}"); time.sleep(2); sh(f"input text {text}"); time.sleep(1)
+    f.filled("moi@example.com|Pw-moi-123")
+    sh(f"input tap {button[2][0]} {button[2][1]}"); time.sleep(2); shot("09-hoi-luu"); tap("^(Save|SAVE|Lưu|LƯU)$")
     until(lambda: any(i["username"] == "moi@example.com" for i in page.invoke("list_entries")), "mục mới")
     step("lưu tài khoản mới")
 
     # Kho khoá.
     page.invoke("lock_command")
-    form(SITE + "/login"); focus_form(True)
-    assert not find("^trung@example.com$")
-    tap("Mở khoá Smart Vault"); until(lambda: find("Mật khẩu chính"), "màn mở khoá"); time.sleep(1)
-    tap("Mật khẩu chính"); sh("input text sai-mat-khau-nhe"); tap("^Mở khoá$"); until(lambda: find("không đúng"), "báo sai"); shot("10-mo-khoa")
+    f = Form(SITE + "/login"); f.focus(); shot("10-kho-khoa")
+    assert "found=" not in sh("logcat -d -s VAULT:I"), "kho khoá mà vẫn đọc được tài khoản"
+    f.choose(0); until(lambda: find("Mật khẩu chính"), "màn mở khoá")
+    box = find("Mật khẩu chính")[2]; sh(f"input tap {box[0]} {box[1]}"); sh("input text sai-mat-khau-nhe"); tap("^Mở khoá$"); until(lambda: find("không đúng"), "báo sai"); shot("11-mo-khoa")
     sh(f"input text {PW}"); tap("^Mở khoá$"); time.sleep(3)
-    if not find("^trung@example.com$"): focus_form(True)
-    tap("^trung@example.com$"); filled("trung@example.com|Pw-portal-1")
+    assert offered() == ["trung@example.com"]; f.choose(0); f.filled("trung@example.com|Pw-portal-1")
     step("kho khoá thì phải mở khoá mới điền")
 
     biometric(page)
@@ -225,12 +242,12 @@ def enroll():
 
 def biometric(page):
     if not enroll():
-        shot("11-van-tay-khong-them-duoc"); print("– BỎ QUA vân tay: không thêm được vân tay giả trên máy ảo này", flush=True); return
+        shot("12-van-tay-khong-them-duoc"); print("– BỎ QUA vân tay: không thêm được vân tay giả trên máy ảo này", flush=True); return
     finger = lambda: (adb("emu", "finger", "touch", "1"), time.sleep(0.5), adb("emu", "finger", "remove", "1", check=False))
     sh(f"am start -W -n {PKG}/.MainActivity"); page.see("VPS Hostinger")
     assert page.invoke("phone_info")["biometric_available"]
     page.js("window.__r=null;window.__TAURI_INTERNALS__.invoke('set_biometric',{on:true}).then(()=>window.__r='ok',e=>window.__r=JSON.stringify(e));0")
-    time.sleep(3); shot("11-van-tay"); finger(); until(lambda: page.js("window.__r"), "bật vân tay"); assert page.js("window.__r") == "ok", page.js("window.__r")
+    time.sleep(3); shot("12-van-tay"); finger(); until(lambda: page.js("window.__r"), "bật vân tay"); assert page.js("window.__r") == "ok", page.js("window.__r")
     page.invoke("lock_command"); page.see("Mở khoá Smart Vault"); time.sleep(3); finger(); page.see("VPS Hostinger")
     page.invoke("change_password", current=PW, password="another-long-password")
     page.invoke("lock_command"); time.sleep(3); finger(); page.see("mật khẩu chính đã thay đổi")

@@ -12,6 +12,7 @@ import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
+import android.util.Log
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
@@ -95,6 +96,8 @@ class Fields(val username: AutofillId?, val password: AutofillId?) {
   /** Các tài khoản khớp, cộng một dòng để tự tìm. Kho phải đang mở. */
   fun response(context: Context, target: JSONObject, first: Account? = null): FillResponse {
     val found = first?.let(::listOf) ?: Account.list(Native.ask("find", "target" to target))
+    // Kịch bản thử đọc dòng này; bản phát hành không ghi gì.
+    if (BuildConfig.DEBUG) Log.i("VAULT", "target=$target found=${found.map { it.username }}")
     val response = FillResponse.Builder()
     for (account in found) response.addDataset(dataset(context, account))
     val view = row(context, "Tìm trong Smart Vault", "chọn tài khoản khác")
