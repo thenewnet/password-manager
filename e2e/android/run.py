@@ -207,7 +207,9 @@ def main():
     # Đăng nhập tài khoản mới thì hỏi lưu.
     f = Form(); button = find("DANGNHAP")
     for n, text in zip(f.boxes, ("moi@example.com", "Pw-moi-123")):
-        sh(f"input tap {n[2][0]} {n[2][1]}"); time.sleep(2); type_text(text); time.sleep(1)
+        sh(f"input tap {n[2][0]} {n[2][1]}"); time.sleep(2)
+        # Phím gửi qua adb đúng lúc danh sách gợi ý đóng thì bị mất, nên gõ nháp cho nó đóng rồi gõ lại.
+        type_text("xxxxx"); sh("input keycombination 113 29"); type_text(text); time.sleep(1)
     f.filled("moi@example.com|Pw-moi-123")
     sh(f"input tap {button[2][0]} {button[2][1]}"); time.sleep(2); shot("09-hoi-luu"); tap("^(Save|SAVE|Lưu|LƯU)$")
     until(lambda: any(i["username"] == "moi@example.com" for i in page.invoke("list_entries")), "mục mới")

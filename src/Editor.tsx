@@ -84,7 +84,7 @@ export function Editor({ id, kind, onSaved, onCancel }: { id: string | null; kin
       )}
       {making && k !== "note" && <Generator onUse={(password) => { set({ password }); setMaking(false); }} />}
       {(k === "login" || k === "server") && input("url", k === "server" ? "Trang quản trị" : "Trang web", { placeholder: "https://" },
-        "Tiện ích trình duyệt dùng địa chỉ này để tự điền. Nhiều địa chỉ thì cách nhau bằng dấu phẩy.")}
+        "Smart Vault dùng địa chỉ này để tự điền. Nhiều địa chỉ thì cách nhau bằng dấu phẩy.")}
       <Field label="Ghi chú">{(fid) => <textarea id={fid} rows={k === "note" ? 10 : 4} value={data.notes} onChange={(e) => set({ notes: e.target.value })} />}</Field>
       <Field label="Nhãn" hint="Cách nhau bằng dấu phẩy, ví dụ: production, khách hàng">{(fid) => <input id={fid} value={tags} onChange={(e) => setTags(e.target.value)} />}</Field>
       {data.fields.map((f, i) => (
