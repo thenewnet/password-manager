@@ -138,13 +138,13 @@ def main():
 
     # Đăng nhập Google với client giả: chứng minh mở trình duyệt, nhận lượt gọi về khi ở nền,
     # và kết nối TLS tới Google thật (Google trả lời client không tồn tại).
-    sh("pm disable-user --user 0 com.android.chrome", check=False)
+    for browser in ("com.android.chrome", "org.chromium.webview_shell"): sh(f"pm disable-user --user 0 {browser}", check=False)
     folder = page.invoke("accept_invite", text='smart-vault:' + json.dumps({"client": {"id": "1-e2e.apps.googleusercontent.com", "secret": "x"}, "folder": {"id": "f", "name": "Kho"}}))
     assert folder["name"] == "Kho"
     try: page.invoke("google_login"); raise AssertionError("client giả mà đăng nhập được")
     except RuntimeError as e: assert "Client ID hoặc Client secret không đúng" in str(e), e
     assert "callback=200" in sh("logcat -d -s BROWSER:I")
-    sh("pm enable com.android.chrome", check=False); sh("input keyevent 4"); sh(f"am start -W -n {PKG}/.MainActivity")
+    sh("input keyevent 4"); sh(f"am start -W -n {PKG}/.MainActivity")
     step("luồng đăng nhập Google tới được máy chủ Google")
 
     store = f"/data/user/0/{PKG}/files/store"

@@ -66,7 +66,8 @@ jobs:
         with:
           api-level: 34
           arch: x86_64
-          target: google_apis
+          # Bản không kèm dịch vụ Google: chúng tự cập nhật giữa chừng và kéo sập ứng dụng đang thử.
+          target: default
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: python3 e2e/android/run.py "$(find src-tauri/gen/android/app/build/outputs/apk -name '*debug*.apk' | head -1)" "$RUNNER_TEMP/test/test.apk" "$RUNNER_TEMP/shots"
