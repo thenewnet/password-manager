@@ -5,10 +5,14 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.text.InputType;
 import android.util.Log;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import java.io.ByteArrayInputStream;
 
 /** Form đăng nhập: gốc Android, hoặc trang web khi có tham số `web` là địa chỉ. */
 public class Form extends Activity {
@@ -25,10 +29,16 @@ public class Form extends Activity {
             WebView web = new WebView(this);
             web.getSettings().setJavaScriptEnabled(true);
             root.addView(web, new LinearLayout.LayoutParams(-1, -1));
-            web.loadDataWithBaseURL(url,
-                "<meta name=viewport content='width=device-width'><body><form><input id=u type=email name=email "
-                + "style='display:block;font-size:24px;margin:20px 0'><input id=p type=password "
-                + "style='display:block;font-size:24px'></form>", "text/html", "utf-8", url);
+            byte[] page = ("<!doctype html><meta name=viewport content='width=device-width'><body><form action=/vao>"
+                + "<input id=u type=email name=email style='display:block;font-size:24px;margin:20px 0'>"
+                + "<input id=p type=password name=pw style='display:block;font-size:24px'></form>").getBytes();
+            // Trả nội dung tại chỗ cho địa chỉ thật, để WebView coi trang đúng là của tên miền đó.
+            web.setWebViewClient(new WebViewClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                    return new WebResourceResponse("text/html", "utf-8", new ByteArrayInputStream(page));
+                }
+            });
+            web.loadUrl(url);
             handler.postDelayed(new Runnable() { @Override public void run() {
                 web.evaluateJavascript("u.value+'|'+p.value", v -> Log.i("FORM", "web " + v));
                 handler.postDelayed(this, 500);
