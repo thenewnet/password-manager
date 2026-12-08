@@ -113,6 +113,8 @@ def focus_form(web):
 def main():
     adb("install", "-r", "-g", APK); adb("install", "-r", TEST)
     sh(f"settings put secure autofill_service {PKG}/.VaultAutofillService")
+    # Máy ảo chậm hay hiện hộp "không phản hồi" của ứng dụng khác, che mất màn hình đang thử.
+    sh("settings put global hide_error_dialogs 1"); sh("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS", check=False)
     sh("settings put secure show_ime_with_hard_keyboard 0")
     sh(f"am start -W -n {PKG}/.MainActivity")
     page = Page()
