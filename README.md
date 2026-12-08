@@ -4,6 +4,7 @@
 
 - Cất mật khẩu web, thông tin VPS, ghi chú và file như `.agekey`, khoá SSH, `.pem`, `.env` (tối đa 25 MB mỗi file). Kéo thả vào cửa sổ là xong.
 - Tự điền khi mở form đăng nhập, hỏi lưu khi đăng nhập bằng tài khoản mới, tạo mật khẩu mạnh khi đăng ký. Dùng với Chrome, Edge, Brave và trình duyệt nhân Chromium.
+- Chạy trên Windows, macOS, Linux và Android.
 - Dùng trên nhiều máy, làm việc được khi không có mạng. Hai máy cùng sửa một mục thì bản cũ hơn vẫn nằm trong lịch sử.
 - Tự khoá khi không dùng, tự xoá clipboard, có mã khôi phục khi quên mật khẩu chính.
 
@@ -64,7 +65,7 @@ npx tauri build               # tạo bộ cài
 | Thư mục | Nội dung |
 | --- | --- |
 | `crates/vault-core` | Mã hoá, mô hình dữ liệu, gộp thay đổi, đồng bộ, luật tự điền. Không phụ thuộc giao diện |
-| `src-tauri` | Ứng dụng desktop: lệnh cho giao diện, đồng bộ nền, clipboard, cầu nối trình duyệt |
+| `src-tauri` | Ứng dụng: lệnh cho giao diện, đồng bộ nền, clipboard, cầu nối trình duyệt |
 | `src` | Giao diện React |
 | `extension` | Tiện ích trình duyệt, được đóng sẵn trong file chạy |
 
@@ -74,6 +75,31 @@ Biến `SMART_VAULT_DIR` đổi nơi lưu dữ liệu trên máy, tiện khi th�
 
 **Để người dùng khỏi tự tạo OAuth client:** thêm secret `SMART_VAULT_GOOGLE_CLIENT_ID` và `SMART_VAULT_GOOGLE_CLIENT_SECRET` vào repo. Client secret của loại Desktop app không được Google coi là bí mật.
 
-## Điện thoại
+## Android
 
-Chưa có bản Android và iOS. `vault-core` không phụ thuộc nền tảng nên dùng lại được, phần phải làm thêm là giao diện màn hình nhỏ, đăng nhập Google trên điện thoại và dịch vụ tự điền của từng hệ điều hành (Android Autofill Service viết bằng Kotlin, iOS Credential Provider viết bằng Swift).
+Cần Android 9 trở lên, máy 64 bit (arm64). Mở khoá bằng vân tay cần Android 11. Tải `smart-vault-android` trong tab Actions, lượt chạy **Android** mới nhất, phần Artifacts, giải nén rồi cài file APK. Máy sẽ hỏi quyền cài ứng dụng ngoài Play Store.
+
+1. Kho phải lưu bằng cách **đăng nhập thẳng Google**. Nếu máy tính đang dùng thư mục, vào Cài đặt, bấm Đổi nơi lưu. Google không cho ứng dụng điện thoại mở thư mục do Google Drive cho máy tính tạo.
+2. Trên máy tính, mở Cài đặt, phần Điện thoại, bấm Hiện mã QR. Mã chứa OAuth client và mã thư mục, không chứa mật khẩu hay khoá kho.
+3. Trên điện thoại, bấm Quét mã QR, đăng nhập cùng tài khoản Google, nhập mật khẩu chính.
+4. Trong Cài đặt trên điện thoại, bật tự điền và vân tay. Với Chrome, bật thêm tự động điền bằng dịch vụ khác trong cài đặt của Chrome.
+
+Trong ứng dụng, lần đầu bạn tự chọn tài khoản, lần sau Smart Vault gợi ý sẵn. Ứng dụng được nhận ra bằng tên gói kèm chứng chỉ ký, nên bản giả trùng tên không khớp. Tên miền chỉ được tin khi do trình duyệt quen thuộc khai báo; danh sách nằm trong `LoginForm.kt`.
+
+Vân tay mở một khoá trong Android Keystore. Thêm vân tay mới vào máy hoặc đổi mật khẩu chính ở bất kỳ đâu thì phải nhập mật khẩu chính và bật lại.
+
+### Khoá ký APK
+
+Android chỉ cho cài đè khi hai bản cùng khoá ký. Chưa có khoá riêng thì mỗi lần build một khoá tạm, muốn lên bản mới phải gỡ bản cũ. Tạo khoá một lần, cất file và mật khẩu cẩn thận vì mất là không cập nhật được nữa:
+
+```sh
+keytool -genkeypair -keystore release.keystore -alias smart-vault -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 release.keystore | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+### Phát triển
+
+`npx tauri android dev` chạy trên máy thật hoặc máy ảo, cần Android SDK, NDK và JDK 21. Phần Kotlin ở `src-tauri/gen/android/app/src/main/java`, phần Rust tương ứng ở `src-tauri/src/platform/android.rs`. Kịch bản thử trên máy ảo ở `e2e/android`.
+
+iOS chưa có. Cần máy Mac, tài khoản Apple Developer, và phần tự điền viết riêng bằng Swift.

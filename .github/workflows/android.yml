@@ -71,9 +71,6 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: python3 e2e/android/run.py "$(find src-tauri/gen/android/app/build/outputs/apk -name '*debug*.apk' | head -1)" "$RUNNER_TEMP/test/test.apk" "$RUNNER_TEMP/shots"
-      - name: TẠM in ảnh
-        if: always()
-        run: pip install -q --user --break-system-packages pillow && cd "$RUNNER_TEMP/shots" && python3 -c "import glob,io,base64;from PIL import Image;[(lambda b,i:(i.thumbnail((400,900)),i.save(b,'JPEG',quality=60),print('IMG',f,base64.b64encode(b.getvalue()).decode())))(io.BytesIO(),Image.open(f).convert('RGB')) for f in sorted(glob.glob('*.png')) if __import__('os').path.getsize(f)]"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
