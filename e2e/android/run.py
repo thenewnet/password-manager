@@ -119,16 +119,6 @@ class Form:
         left, _, _, bottom = map(int, re.findall(r"\d+", self.boxes[0][1]["bounds"]))
         sh(f"input tap {left + 150} {bottom + self.row * index + self.row // 2}"); time.sleep(1)
 
-    def type(self, index, text):
-        """Phím gửi qua adb đúng lúc danh sách gợi ý đóng thì bị mất, nên gõ lại tới khi đủ chữ."""
-        x, y = self.boxes[index][2]; sh(f"input tap {x} {y}"); time.sleep(2)
-        for _ in range(5):
-            type_text(text); time.sleep(1.2)
-            last = [l for l in sh("logcat -d -s FORM:I").splitlines() if '"' in l][-1]
-            if last.split('"')[1].split("|")[index] == text: return
-            sh("input keycombination 113 29")
-        raise AssertionError(f"không gõ được {text}: {last}")
-
     def filled(self, value): until(lambda: f'"{value}"' in sh("logcat -d -s FORM:I"), f"form có {value}", 15)
 
 
@@ -215,8 +205,10 @@ def main():
     step("tự điền trong ứng dụng và ghi nhớ")
 
     # Đăng nhập tài khoản mới thì hỏi lưu.
-    f = Form(); button = find("DANGNHAP")
-    for i, text in enumerate(("moi@example.com", "Pw-moi-123")): f.type(i, text)
+    f = Form(); button, typed = find("DANGNHAP"), find("GONHAP")
+    f.focus(); assert offered() == ["trung@example.com"]
+    sh(f"input tap {typed[2][0]} {typed[2][1]}"); time.sleep(1)
+    sh(f"input tap {typed[2][0]} {typed[2][1]}")  # lần chạm đầu có thể chỉ đóng danh sách gợi ý
     f.filled("moi@example.com|Pw-moi-123")
     sh(f"input tap {button[2][0]} {button[2][1]}"); time.sleep(2); shot("09-hoi-luu"); tap("^(Save|SAVE|Lưu|LƯU)$")
     until(lambda: any(i["username"] == "moi@example.com" for i in page.invoke("list_entries")), "mục mới")

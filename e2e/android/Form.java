@@ -54,9 +54,18 @@ public class Form extends Activity {
         Button done = new Button(this);
         done.setText("DANGNHAP");
         done.setOnClickListener(v -> finish());
+        // Bàn phím thật đưa chữ vào ô theo cách này. Phím giả của adb đi đường khác và hay bị danh
+        // sách gợi ý nuốt mất một phím.
+        Button typed = new Button(this);
+        typed.setText("GONHAP");
+        typed.setOnClickListener(v -> {
+            user.setText("moi@example.com");
+            password.setText("Pw-moi-123");
+        });
         root.addView(user);
         root.addView(password);
         root.addView(done);
+        root.addView(typed);
         handler.postDelayed(new Runnable() { @Override public void run() {
             Log.i("FORM", "app \"" + user.getText() + "|" + password.getText() + "\"");
             handler.postDelayed(this, 500);
