@@ -231,12 +231,16 @@ def main():
 
 def enroll():
     """Thêm vân tay giả cho máy ảo. Các bước trong Cài đặt khác nhau theo bản Android nên dò theo chữ."""
-    sh("locksettings set-pin 1111")
-    sh("am start -a android.settings.FINGERPRINT_ENROLL")
+    print("   ", sh("locksettings set-pin 1111", check=False).strip())
+    adb("root", check=False); time.sleep(3); adb("wait-for-device")
+    print("   ", sh("am start -W -a android.settings.FINGERPRINT_ENROLL", check=False).strip()[:300], flush=True)
+    seen = ""
     end = time.time() + 150
     while time.time() < end:
         time.sleep(1.5)
         texts = nodes()
+        now = str([n[0][:60] for n in texts if n[0] and "systemui" not in n[1].get("package", "")])
+        if now != seen: print("    vân tay:", now[:500], flush=True); seen = now
         if next((n for n in texts if re.search("Fingerprint added", n[0], re.I)), None):
             tap("(?i)^done$"); return True
         if next((n for n in texts if re.search("(?i)PIN", n[0]) and "EditText" in n[1].get("class", "")), None) or any(re.search("(?i)(re-?)?enter your (device )?PIN|confirm your PIN", n[0]) for n in texts):
