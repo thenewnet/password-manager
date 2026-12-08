@@ -231,7 +231,6 @@ def main():
 def enroll():
     """Thêm vân tay giả cho máy ảo. Các bước trong Cài đặt khác nhau theo bản Android nên dò theo chữ."""
     print("   ", sh("locksettings set-pin 1111", check=False).strip())
-    adb("root", check=False); time.sleep(3); adb("wait-for-device")
     print("   ", sh("am start -W -a android.settings.FINGERPRINT_ENROLL", check=False).strip()[:300], flush=True)
     seen = ""
     end = time.time() + 150
@@ -252,17 +251,28 @@ def enroll():
 
 def biometric(page):
     if not enroll():
-        shot("12-van-tay-khong-them-duoc"); print("– BỎ QUA vân tay: không thêm được vân tay giả trên máy ảo này", flush=True); return
+        raise AssertionError("không thêm được vân tay giả trên máy ảo")
     finger = lambda: (adb("emu", "finger", "touch", "1"), time.sleep(0.5), adb("emu", "finger", "remove", "1", check=False))
-    sh(f"am start -W -n {PKG}/.MainActivity"); page.see("VPS Hostinger")
+    sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(2); page = Page()
+    # Thêm vân tay mất vài phút, kho có thể đã tự khoá.
+    if page.invoke("status")["phase"] == "locked": page.invoke("unlock", password=PW)
+    page.see("VPS Hostinger")
     assert page.invoke("phone_info")["biometric_available"]
     page.js("window.__r=null;window.__TAURI_INTERNALS__.invoke('set_biometric',{on:true}).then(()=>window.__r='ok',e=>window.__r=JSON.stringify(e));0")
     time.sleep(3); shot("12-van-tay"); finger(); until(lambda: page.js("window.__r"), "bật vân tay"); assert page.js("window.__r") == "ok", page.js("window.__r")
     page.invoke("lock_command"); page.see("Mở khoá Smart Vault"); time.sleep(3); finger(); page.see("VPS Hostinger")
+    step("bật và mở bằng vân tay")
+
+    page.invoke("lock_command")
+    f = Form(SITE + "/login"); f.focus(); f.choose(0); time.sleep(3); finger(); time.sleep(3)
+    assert offered() == ["trung@example.com"]; f.choose(0); f.filled("trung@example.com|Pw-portal-1")
+    step("mở bằng vân tay ngay lúc tự điền")
+
+    sh(f"am start -W -n {PKG}/.MainActivity"); page.see("VPS Hostinger")
     page.invoke("change_password", current=PW, password="another-long-password")
     page.invoke("lock_command"); time.sleep(3); finger(); page.see("mật khẩu chính đã thay đổi")
     assert not page.invoke("phone_info")["biometric_enabled"]
-    step("bật, mở bằng vân tay, và hết hiệu lực khi đổi mật khẩu")
+    step("đổi mật khẩu chính thì vân tay hết hiệu lực")
 
 
 try: main()
